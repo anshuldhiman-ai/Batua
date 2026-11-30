@@ -24,6 +24,7 @@ import {
   CreditCard,
   Building2,
   Hash,
+  PieChart as PieChartIcon,
 } from "lucide-react";
 import { api, formatINR } from "@/lib/utils-finance";
 import { toast } from "sonner";
@@ -31,6 +32,16 @@ import { cn } from "@/lib/utils";
 import { ThemeContext } from "@/App";
 import { useAuth, useOptionalAuth } from "@/components/Auth";
 import Logo from "@/components/Logo";
+import ExportDialog from "@/components/ExportDialog";
+
+const DONUT_COLORS = [
+  "#10b981", // emerald
+  "#0ea5e9", // sky
+  "#f59e0b", // amber
+  "#f43f5e", // rose
+  "#8b5cf6", // violet
+  "#14b8a6", // teal
+];
 
 function useSafeUser() {
   try {
@@ -569,12 +580,27 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                   <button
                     type="button"
                     onClick={handleDownloadCSV}
-                    title="Export Ledger as CSV"
+                    title="Export Visible Ledger as CSV"
                     className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                   >
                     <Download className="h-4 w-4" />
                     <span className="hidden sm:inline">CSV</span>
                   </button>
+
+                  {/* Full Export (Excel / All-time / Custom Range) */}
+                  <ExportDialog
+                    trigger={
+                      <button
+                        type="button"
+                        title="Export Excel or Full Archive"
+                        data-testid="statement-export-btn"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                      >
+                        <FileSpreadsheet className="h-4 w-4 text-primary" />
+                        <span className="hidden sm:inline">Export</span>
+                      </button>
+                    }
+                  />
 
                   {/* Print / Save PDF */}
                   <button
@@ -704,22 +730,8 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
             <div
               id="printable-statement"
               data-theme={docTheme}
-              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 bg-background text-foreground"
+              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 space-y-6 bg-background text-foreground"
             >
-              <table className="print-layout-table block w-full print:table">
-                <thead className="hidden print-page-spacer-head">
-                  <tr>
-                    <td className="print-page-spacer-cell" />
-                  </tr>
-                </thead>
-                <tfoot className="hidden print-page-spacer-foot">
-                  <tr>
-                    <td className="print-page-spacer-cell" />
-                  </tr>
-                </tfoot>
-                <tbody className="block w-full print:table-row-group">
-                  <tr className="block w-full print:table-row">
-                    <td className="block w-full space-y-6 p-0 print:table-cell">
               {/* Official Document Header */}
               <div className="border-b border-border pb-6 space-y-5">
                 {/* Brand & Document Identification */}
@@ -1096,22 +1108,161 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     )}
                   </div>
 
-                  {/* Clean Statement Footer */}
-                  <div className="pt-5 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground statement-section">
-                    <div className="flex items-center gap-1.5 font-medium text-foreground">
-                      <CheckCircle2 className="h-4 w-4 text-primary" />
-                      <span>Electronically generated statement • Batua</span>
+                  {/* Donut Chart & Visual Spending Insights (after ledger table) */}
+                  {categoryTotals.length > 0 && expense > 0 && (
+                    <div
+                      data-testid="statement-donut-insights"
+                      className="statement-section rounded-xl border border-border bg-card p-5 space-y-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <PieChartIcon className="h-4 w-4 text-primary" />
+                          <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                            Spending Breakdown & Insights
+                          </h3>
+                        </div>
+                        <span className="text-xs text-muted-foreground font-mono">
+                          {categoryTotals.length} categor{categoryTotals.length === 1 ? "y" : "ies"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
+                        {/* Pure SVG Donut Chart (prints crisply at any resolution) */}
+                        <div className="sm:col-span-5 flex items-center justify-center">
+                          <div className="relative w-44 h-44 flex items-center justify-center">
+                            <svg
+                              viewBox="0 0 120 120"
+                              className="w-full h-full -rotate-90"
+                              role="img"
+                              aria-label="Category Spending Donut Chart"
+                            >
+                              {(() => {
+                                const topCats = categoryTotals.slice(0, 5);
+                                const otherSum = categoryTotals
+                                  .slice(5)
+                                  .reduce((acc, c) => acc + c.amount, 0);
+                                const slices =
+                                  otherSum > 0
+                                    ? [
+                                        ...topCats,
+                                        {
+                                          name: "Others",
+                                          amount: otherSum,
+                                          count: 0,
+                                          pct: (otherSum / expense) * 100,
+                                        },
+                                      ]
+                                    : topCats;
+
+                                const radius = 44;
+                                const circumference = 2 * Math.PI * radius;
+                                let cumulative = 0;
+
+                                return slices.map((slice, i) => {
+                                  const dash = (slice.pct / 100) * circumference;
+                                  const offset = -cumulative;
+                                  cumulative += dash;
+                                  return (
+                                    <circle
+                                      key={slice.name}
+                                      cx="60"
+                                      cy="60"
+                                      r={radius}
+                                      fill="transparent"
+                                      stroke={DONUT_COLORS[i % DONUT_COLORS.length]}
+                                      strokeWidth="18"
+                                      strokeDasharray={`${dash} ${circumference}`}
+                                      strokeDashoffset={offset}
+                                    />
+                                  );
+                                });
+                              })()}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Total Spent
+                              </span>
+                              <span className="text-base font-bold tracking-tight text-foreground tabular-nums">
+                                {formatINR(expense)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Category Legend & Key Insights */}
+                        <div className="sm:col-span-7 space-y-3">
+                          <div className="space-y-2">
+                            {(() => {
+                              const topCats = categoryTotals.slice(0, 5);
+                              const otherSum = categoryTotals
+                                .slice(5)
+                                .reduce((acc, c) => acc + c.amount, 0);
+                              const slices =
+                                otherSum > 0
+                                  ? [
+                                      ...topCats,
+                                      {
+                                        name: "Others",
+                                        amount: otherSum,
+                                        count: 0,
+                                        pct: (otherSum / expense) * 100,
+                                      },
+                                    ]
+                                  : topCats;
+
+                              return slices.map((cat, i) => (
+                                <div
+                                  key={cat.name}
+                                  className="flex items-center justify-between gap-3 text-sm"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                                      style={{
+                                        backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length],
+                                      }}
+                                    />
+                                    <span className="truncate font-medium text-foreground">
+                                      {cat.name}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                                    <span className="text-xs text-muted-foreground font-mono">
+                                      {cat.pct.toFixed(1)}%
+                                    </span>
+                                    <span className="font-semibold text-foreground w-20 text-right">
+                                      {formatINR(cat.amount)}
+                                    </span>
+                                  </div>
+                                </div>
+                              ));
+                            })()}
+                          </div>
+
+                          {/* Highlight Insights */}
+                          <div className="pt-2.5 border-t border-border grid grid-cols-2 gap-3 text-xs">
+                            <div>
+                              <span className="text-muted-foreground">Top Category: </span>
+                              <span className="font-semibold text-foreground">
+                                {categoryTotals[0].name} ({categoryTotals[0].pct.toFixed(0)}%)
+                              </span>
+                            </div>
+                            {topExpenses[0] && (
+                              <div className="text-right truncate">
+                                <span className="text-muted-foreground">Highest Spend: </span>
+                                <span className="font-semibold text-foreground">
+                                  {topExpenses[0].description} (
+                                  {formatINR(Math.abs(parseFloat(topExpenses[0].amount) || 0))})
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="font-mono text-xs">
-                      Ref: {docSerial} • {txns.length} entr{txns.length === 1 ? "y" : "ies"}
-                    </div>
-                  </div>
+                  )}
                 </>
               )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
           </motion.div>
         </div>
