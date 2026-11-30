@@ -146,12 +146,8 @@ describe("MonthlyStatementModal", () => {
     );
 
     // Verify DD-MM-YY date formatting (ascending order: 15-06-26, 18-06-26, 25-06-26)
-    const rows = document.querySelectorAll("#printable-statement tbody tr");
-    expect(rows.length).toBeGreaterThanOrEqual(3);
-    // The itemized ledger table is the last table inside #printable-statement
-    const tables = document.querySelectorAll("#printable-statement table");
-    const ledgerTable = tables[tables.length - 1];
-    const ledgerRows = ledgerTable.querySelectorAll("tbody tr");
+    const ledgerTable = screen.getByTestId("statement-ledger-table") as HTMLTableElement;
+    const ledgerRows = Array.from(ledgerTable.tBodies[0].rows);
     expect(ledgerRows).toHaveLength(3);
 
     // Row 1: 15-06-26 Tech Corp Salary (+₹50,000 in green)
