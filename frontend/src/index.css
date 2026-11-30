@@ -45,23 +45,23 @@
 
 @layer base {
   :root {
-    --background: 150 20% 99%;
-    --foreground: 160 30% 10%;
+    --background: 150 20% 98.5%;
+    --foreground: 160 35% 8%;
     --card: 0 0% 100%;
-    --card-foreground: 160 30% 10%;
-    --primary: 162 94% 24%;        /* emerald #047857 */
+    --card-foreground: 160 35% 8%;
+    --primary: 161 88% 30%;        /* vivid emerald #099065 */
     --primary-foreground: 0 0% 100%;
-    --secondary: 150 16% 96%;
-    --secondary-foreground: 160 30% 14%;
-    --muted: 150 14% 95%;
-    --muted-foreground: 160 10% 42%;
-    --accent: 152 60% 94%;
-    --accent-foreground: 162 94% 18%;
-    --destructive: 350 80% 55%;
+    --secondary: 150 18% 94%;
+    --secondary-foreground: 160 35% 12%;
+    --muted: 150 16% 93%;
+    --muted-foreground: 160 15% 32%;
+    --accent: 152 55% 91%;
+    --accent-foreground: 161 88% 22%;
+    --destructive: 350 84% 50%;
     --destructive-foreground: 0 0% 100%;
-    --border: 150 14% 90%;
-    --input: 150 14% 88%;
-    --ring: 162 94% 30%;
+    --border: 150 14% 84%;
+    --input: 150 14% 82%;
+    --ring: 161 88% 34%;
     /* Dropdown menus / popovers — solid so they never look transparent over
        the page (was missing, so bg-popover produced no background at all). */
     --popover: 0 0% 100%;
@@ -1133,6 +1133,43 @@ input:checked + .auth-check-glyph .auth-check-path {
   display: none;
 }
 
+/* ── Scoped Statement Document Theme Tokens (prevents white-on-white / dark-on-dark bugs) ── */
+#printable-statement[data-theme="light"] {
+  --background: 0 0% 100%;
+  --foreground: 160 30% 10%;
+  --card: 150 20% 98%;
+  --card-foreground: 160 30% 10%;
+  --muted: 150 14% 95%;
+  --muted-foreground: 160 12% 38%;
+  --secondary: 150 16% 96%;
+  --secondary-foreground: 160 30% 14%;
+  --border: 150 14% 88%;
+  --input: 150 14% 86%;
+  --primary: 162 94% 24%;
+  --primary-foreground: 0 0% 100%;
+  color-scheme: light;
+  background-color: #ffffff;
+  color: hsl(160 30% 10%);
+}
+
+#printable-statement[data-theme="dark"] {
+  --background: 165 30% 6%;
+  --foreground: 150 14% 96%;
+  --card: 165 26% 9%;
+  --card-foreground: 150 14% 96%;
+  --muted: 165 18% 14%;
+  --muted-foreground: 150 10% 66%;
+  --secondary: 165 18% 14%;
+  --secondary-foreground: 150 14% 92%;
+  --border: 165 16% 20%;
+  --input: 165 16% 22%;
+  --primary: 158 84% 39%;
+  --primary-foreground: 165 40% 6%;
+  color-scheme: dark;
+  background-color: hsl(165 30% 6%);
+  color: hsl(150 14% 96%);
+}
+
 /* ── Clean Print & PDF Generation ── */
 @page {
   size: A4 portrait;
@@ -1140,6 +1177,19 @@ input:checked + .auth-check-glyph .auth-check-path {
 }
 
 @media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 10.5pt;
+    line-height: 1.35;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   header,
   aside,
   nav,
@@ -1148,25 +1198,40 @@ input:checked + .auth-check-glyph .auth-check-path {
   [aria-hidden="true"],
   .backdrop-blur-md,
   .backdrop-blur-sm,
-  .backdrop-blur-xl {
+  .backdrop-blur-xl,
+  [data-sonner-toaster],
+  .print\:hidden {
     display: none !important;
   }
 
-  body {
+  .statement-modal-root,
+  .statement-modal-dialog {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     padding: 0 !important;
     margin: 0 !important;
-    font-size: 11pt;
-    line-height: 1.35;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    background: transparent !important;
   }
 
   /* Document theme matching: Light (Paper) vs Dark (Native) */
   #printable-statement {
     display: block !important;
-    position: relative !important;
+    position: static !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     padding: 0 !important;
     margin: 0 auto !important;
     box-shadow: none !important;
@@ -1175,16 +1240,21 @@ input:checked + .auth-check-glyph .auth-check-path {
     print-color-adjust: exact !important;
   }
 
+  .statement-table-wrap {
+    overflow: visible !important;
+    border-radius: 8px !important;
+  }
+
   #printable-statement[data-theme="light"],
   body:has(#printable-statement[data-theme="light"]) {
     background: #ffffff !important;
-    color: #09090b !important;
+    color: #0b1915 !important;
   }
 
   #printable-statement[data-theme="dark"],
   body:has(#printable-statement[data-theme="dark"]) {
-    background: #09090b !important;
-    color: #f4f4f5 !important;
+    background: #0b1411 !important;
+    color: #f0f5f2 !important;
   }
 
   /* Page-break pagination rules for dense multi-page ledgers */
