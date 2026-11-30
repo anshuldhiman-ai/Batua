@@ -1032,16 +1032,27 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                     {idx + 1}
                                   </td>
 
-                                  {/* 2. Name of Things Purchased (clean, no category/method clutter) */}
-                                  <td className="py-3 px-4 font-medium text-sm">
-                                    <div className="truncate max-w-[260px] sm:max-w-[360px] text-foreground">
-                                      {t.description || "Untitled Transaction"}
-                                      {qty > 1 && (
-                                        <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">
-                                          (×{qty})
-                                        </span>
-                                      )}
-                                    </div>
+                                  {/* 2. Name of Things Purchased (auto-scales text size so long descriptions fit cleanly without truncation) */}
+                                  <td className="py-3 px-4 font-medium">
+                                    {(() => {
+                                      const descText = t.description || "Untitled Transaction";
+                                      const sizeClass =
+                                        descText.length > 55
+                                          ? "text-[11px] leading-snug"
+                                          : descText.length > 36
+                                          ? "text-xs leading-snug"
+                                          : "text-sm";
+                                      return (
+                                        <div className={cn("whitespace-normal break-words text-foreground", sizeClass)}>
+                                          {descText}
+                                          {qty > 1 && (
+                                            <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">
+                                              (×{qty})
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                   </td>
 
                                   {/* 3. Unit Price */}
