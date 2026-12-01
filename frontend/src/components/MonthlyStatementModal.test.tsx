@@ -187,4 +187,47 @@ describe("MonthlyStatementModal", () => {
     expect(screen.getByTestId("statement-export-btn")).toBeInTheDocument();
     expect(screen.queryByText(/Electronically generated statement/i)).not.toBeInTheDocument();
   });
+
+  it("displays verbatim arithmetic price_text (15+40) and quantity multiplier (10*2) in the Price column", async () => {
+    const { api } = await import("@/lib/utils-finance");
+    (api.get as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      data: {
+        items: [
+          {
+            id: "a1",
+            date: "2026-06-10",
+            description: "Snacks",
+            category: "Snacks",
+            amount: -55,
+            price: 55,
+            quantity: 1,
+            price_text: "15+40",
+          },
+          {
+            id: "a2",
+            date: "2026-06-11",
+            description: "Pens",
+            category: "Education",
+            amount: -20,
+            price: 10,
+            quantity: 2,
+            price_text: "10*2",
+          },
+        ],
+      },
+    });
+
+    render(<MonthlyStatementModal open={true} onClose={onClose} initialMonth="2026-06" />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Pens")).toBeInTheDocument();
+    });
+
+    const ledgerTable = screen.getByTestId("statement-ledger-table") as HTMLTableElement;
+    const rows = Array.from(ledgerTable.tBodies[0].rows);
+    expect(rows[0].textContent).toContain("₹15+40");
+    expect(rows[0].textContent).toContain("-₹55");
+    expect(rows[1].textContent).toContain("₹10*2");
+    expect(rows[1].textContent).toContain("-₹20");
+  });
 });
