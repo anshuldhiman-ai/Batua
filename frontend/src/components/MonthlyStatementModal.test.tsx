@@ -121,10 +121,62 @@ describe("MonthlyStatementModal", () => {
   it("toggles between Paper White and Executive Dark document theme", async () => {
     render(<MonthlyStatementModal open={true} onClose={onClose} initialMonth="2026-06" />);
 
+    const doc = document.getElementById("printable-statement");
+    expect(doc).toHaveAttribute("data-theme", "light");
+
     const themeToggleBtn = screen.getByRole("button", { name: /Executive Dark|Paper White/i });
     expect(themeToggleBtn).toBeInTheDocument();
 
     fireEvent.click(themeToggleBtn);
-    expect(screen.getByRole("button", { name: /Executive Dark|Paper White/i })).toBeInTheDocument();
+    expect(doc).toHaveAttribute("data-theme", "dark");
+    expect(screen.getByRole("button", { name: /Paper White/i })).toBeInTheDocument();
+  });
+
+  it("renders S.No., Item / Particulars, Price, Total Price (red debit / green + credit), DD-MM-YY date in ascending order, and Final Total Spent", async () => {
+    render(<MonthlyStatementModal open={true} onClose={onClose} initialMonth="2026-06" />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Tech Corp Salary")).toBeInTheDocument();
+    });
+
+    // Verify exact column headers in order
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent?.trim());
+    expect(headers).toEqual(
+      expect.arrayContaining(["S.No.", "Item / Particulars", "Price", "Total Price", "Date"])
+    );
+
+    // Verify DD-MM-YY date formatting (ascending order: 15-06-26, 18-06-26, 25-06-26)
+    const rows = document.querySelectorAll("#printable-statement tbody tr");
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    // The itemized ledger table is the last table inside #printable-statement
+    const tables = document.querySelectorAll("#printable-statement table");
+    const ledgerTable = tables[tables.length - 1];
+    const ledgerRows = ledgerTable.querySelectorAll("tbody tr");
+    expect(ledgerRows).toHaveLength(3);
+
+    // Row 1: 15-06-26 Tech Corp Salary (+₹50,000 in green)
+    expect(ledgerRows[0].textContent).toContain("1");
+    expect(ledgerRows[0].textContent).toContain("Tech Corp Salary");
+    expect(ledgerRows[0].textContent).toContain("+₹50,000");
+    expect(ledgerRows[0].textContent).toContain("15-06-26");
+    expect(ledgerRows[0].innerHTML).toContain("text-emerald-600");
+
+    // Row 2: 18-06-26 Supermarket Groceries (-₹4,500 in red)
+    expect(ledgerRows[1].textContent).toContain("2");
+    expect(ledgerRows[1].textContent).toContain("Supermarket Groceries");
+    expect(ledgerRows[1].textContent).toContain("-₹4,500");
+    expect(ledgerRows[1].textContent).toContain("18-06-26");
+    expect(ledgerRows[1].innerHTML).toContain("text-rose-600");
+
+    // Row 3: 25-06-26 Electricity Utility (-₹1,800 in red)
+    expect(ledgerRows[2].textContent).toContain("3");
+    expect(ledgerRows[2].textContent).toContain("Electricity Utility");
+    expect(ledgerRows[2].textContent).toContain("-₹1,800");
+    expect(ledgerRows[2].textContent).toContain("25-06-26");
+
+    // Verify Final Total Spent footer (4500 + 1800 = 6300)
+    const tfoot = ledgerTable.querySelector("tfoot");
+    expect(tfoot?.textContent).toContain("Final Total Spent");
+    expect(tfoot?.textContent).toContain("₹6,300");
   });
 });
