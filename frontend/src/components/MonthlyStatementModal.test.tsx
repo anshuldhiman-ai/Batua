@@ -65,7 +65,7 @@ describe("MonthlyStatementModal", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Financial Statement Generator")).toBeInTheDocument();
     expect(screen.getByText("Print PDF")).toBeInTheDocument();
-    expect(screen.getByText("Official Statement of Account")).toBeInTheDocument();
+    expect(screen.getByText("Official Account Statement")).toBeInTheDocument();
 
     // Verify ledger items load
     await waitFor(() => {
@@ -161,9 +161,10 @@ describe("MonthlyStatementModal", () => {
     expect(ledgerRows[0].textContent).toContain("15-06-26");
     expect(ledgerRows[0].innerHTML).toContain("text-emerald-600");
 
-    // Row 2: 18-06-26 Supermarket Groceries (-₹4,500 in red)
+    // Row 2: 18-06-26 Supermarket Groceries (-₹4,500 in red, without category below item name)
     expect(ledgerRows[1].textContent).toContain("2");
     expect(ledgerRows[1].textContent).toContain("Supermarket Groceries");
+    expect(ledgerRows[1].textContent).not.toContain("Food & Dining");
     expect(ledgerRows[1].textContent).toContain("-₹4,500");
     expect(ledgerRows[1].textContent).toContain("18-06-26");
     expect(ledgerRows[1].innerHTML).toContain("text-rose-600");

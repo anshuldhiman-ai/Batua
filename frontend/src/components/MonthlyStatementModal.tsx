@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ThemeContext } from "@/App";
 import { useAuth, useOptionalAuth } from "@/components/Auth";
+import Logo from "@/components/Logo";
 
 function useSafeUser() {
   try {
@@ -387,7 +388,7 @@ export default function MonthlyStatementModal({
 
   const handlePrint = () => {
     const prevTitle = document.title;
-    document.title = `Batua-Statement-${startDate}-to-${endDate}`;
+    document.title = "Batua Statement";
     document.body.classList.add("batua-printing");
 
     let cleaned = false;
@@ -703,75 +704,58 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
             <div
               id="printable-statement"
               data-theme={docTheme}
-              className="flex-1 overflow-y-auto p-4 sm:p-8 lg:p-10 space-y-6 bg-background text-foreground"
+              className="flex-1 overflow-y-auto p-5 sm:p-8 space-y-6 bg-background text-foreground"
             >
               {/* Official Document Header */}
-              <div className="border-b border-border pb-6 space-y-4">
+              <div className="border-b border-border pb-5 space-y-4">
                 {/* Brand & Document Identification */}
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-brand font-bold text-lg shadow-sm">
-                        B
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Logo className="h-10 w-10 shrink-0" />
+                    <div>
+                      <div className="font-brand text-2xl font-bold tracking-tight leading-none">
+                        Batua
                       </div>
-                      <div>
-                        <div className="font-brand text-2xl font-bold tracking-tight">Batua</div>
-                        <div className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                          Financial Ledger Engine
-                        </div>
+                      <div className="text-xs text-muted-foreground mt-1">
+                        Official Account Statement
                       </div>
                     </div>
                   </div>
 
                   <div className="text-left sm:text-right space-y-0.5">
-                    <div className="text-xs font-mono font-semibold uppercase tracking-wider text-primary">
-                      Official Statement of Account
+                    <div className="text-base sm:text-lg font-bold tracking-tight text-balance">
+                      {monthTitle}
                     </div>
-                    <div className="text-lg font-bold tracking-tight text-balance">{monthTitle}</div>
                     <div className="text-xs font-mono text-muted-foreground">
-                      Statement Period: {formatStatementDate(startDate)} → {formatStatementDate(endDate)}
+                      {formatStatementDate(startDate)} → {formatStatementDate(endDate)}
                     </div>
                   </div>
                 </div>
 
-                {/* Account Details & Document Metadata Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl border border-border bg-card text-card-foreground text-xs">
+                {/* Compact Account Metadata Strip */}
+                <div className="grid grid-cols-3 gap-3 px-4 py-2.5 rounded-xl border border-border bg-card text-card-foreground text-xs">
                   <div>
-                    <div className="text-[10px] uppercase font-bold text-muted-foreground">
-                      Account Identifier
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                      Account Holder
                     </div>
                     <div className="font-semibold truncate mt-0.5">
-                      {user?.username ? `@${user.username}` : "Personal Wealth Ledger"}
+                      {user?.username ? `@${user.username}` : "Personal Account"}
                     </div>
                   </div>
 
                   <div>
-                    <div className="text-[10px] uppercase font-bold text-muted-foreground">
-                      Document Serial
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                      Statement Ref
                     </div>
                     <div className="font-mono font-semibold truncate mt-0.5">{docSerial}</div>
                   </div>
 
-                  <div>
-                    <div className="text-[10px] uppercase font-bold text-muted-foreground">
-                      Issue Date & Time
+                  <div className="text-right">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                      Issued On
                     </div>
-                    <div className="font-semibold truncate mt-0.5">
-                      {new Date().toLocaleDateString("en-US", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[10px] uppercase font-bold text-muted-foreground">
-                      Reconciliation Status
-                    </div>
-                    <div className="flex items-center gap-1 text-emerald-500 font-semibold mt-0.5">
-                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                      <span>Reconciled & Active</span>
+                    <div className="font-mono font-semibold truncate mt-0.5">
+                      {formatStatementDate(new Date().toISOString().slice(0, 10))}
                     </div>
                   </div>
                 </div>
@@ -866,111 +850,6 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                           Daily burn: {formatINR(avgDailySpend)}
                         </div>
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Category & Payment Method Distribution Overview */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 statement-section">
-                    {/* Category Distribution */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Category Expenditure Mix
-                        </h4>
-                        <span className="text-xs text-muted-foreground font-mono">
-                          {categoryTotals.length} categories
-                        </span>
-                      </div>
-
-                      {categoryTotals.length === 0 ? (
-                        <div className="text-xs py-3 text-muted-foreground">
-                          No category spend recorded in this timeline.
-                        </div>
-                      ) : (
-                        <div className="statement-table-wrap overflow-x-auto w-full rounded-xl border border-border no-scrollbar">
-                          <table className="w-full text-xs">
-                            <thead className="border-b border-border bg-muted text-muted-foreground">
-                              <tr>
-                                <th className="py-2 px-3 text-left font-semibold">Category</th>
-                                <th className="py-2 px-3 text-right font-semibold">Amount</th>
-                                <th className="py-2 px-3 text-right font-semibold">Share</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                              {categoryTotals.slice(0, 6).map((cat) => (
-                                <tr key={cat.name}>
-                                  <td className="py-1.5 px-3 font-medium truncate max-w-[140px]">
-                                    {cat.name}
-                                  </td>
-                                  <td className="py-1.5 px-3 text-right font-semibold font-mono">
-                                    {formatINR(cat.amount)}
-                                  </td>
-                                  <td className="py-1.5 px-3 text-right">
-                                    <div className="flex items-center justify-end gap-1.5">
-                                      <div className="h-1.5 w-12 rounded-full overflow-hidden shrink-0 bg-muted">
-                                        <div
-                                          className="h-full bg-primary rounded-full"
-                                          style={{
-                                            width: `${Math.min(100, Math.max(0, cat.pct))}%`,
-                                          }}
-                                        />
-                                      </div>
-                                      <span className="w-8 font-mono text-[10px] text-muted-foreground">
-                                        {cat.pct.toFixed(0)}%
-                                      </span>
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Payment Mix Distribution */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          Payment Channel Distribution
-                        </h4>
-                        <span className="text-xs text-muted-foreground font-mono">
-                          {paymentTotals.length} channels
-                        </span>
-                      </div>
-
-                      {paymentTotals.length === 0 ? (
-                        <div className="text-xs py-3 text-muted-foreground">
-                          No payment methods recorded in this timeline.
-                        </div>
-                      ) : (
-                        <div className="statement-table-wrap overflow-x-auto w-full rounded-xl border border-border no-scrollbar">
-                          <table className="w-full text-xs">
-                            <thead className="border-b border-border bg-muted text-muted-foreground">
-                              <tr>
-                                <th className="py-2 px-3 text-left font-semibold">Channel</th>
-                                <th className="py-2 px-3 text-right font-semibold">Volume</th>
-                                <th className="py-2 px-3 text-right font-semibold">Share</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                              {paymentTotals.map((m) => (
-                                <tr key={m.name}>
-                                  <td className="py-1.5 px-3 font-medium truncate max-w-[140px]">
-                                    {m.name}
-                                  </td>
-                                  <td className="py-1.5 px-3 text-right font-semibold font-mono">
-                                    {formatINR(m.amount)}
-                                  </td>
-                                  <td className="py-1.5 px-3 text-right font-mono text-[10px] text-muted-foreground">
-                                    {m.pct.toFixed(1)}%
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -1101,24 +980,14 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                     {idx + 1}
                                   </td>
 
-                                  {/* 2. Name of Things Purchased */}
+                                  {/* 2. Name of Things Purchased (clean, no category/method clutter) */}
                                   <td className="py-2.5 px-3 font-medium">
-                                    <div className="truncate max-w-[220px] sm:max-w-[300px] text-foreground">
+                                    <div className="truncate max-w-[240px] sm:max-w-[340px] text-foreground">
                                       {t.description || "Untitled Transaction"}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-muted-foreground">
-                                      <span>{t.category || "Other"}</span>
-                                      {t.payment_method && (
-                                        <>
-                                          <span>•</span>
-                                          <span>{t.payment_method}</span>
-                                        </>
-                                      )}
                                       {qty > 1 && (
-                                        <>
-                                          <span>•</span>
-                                          <span className="font-mono">Qty {qty}</span>
-                                        </>
+                                        <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">
+                                          (×{qty})
+                                        </span>
                                       )}
                                     </div>
                                   </td>
@@ -1187,30 +1056,14 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     )}
                   </div>
 
-                  {/* Official Audit & Verification Footer */}
-                  <div className="pt-6 border-t border-border space-y-4 print:pt-4 statement-section">
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 font-semibold text-primary">
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>Computer-Generated Official Record</span>
-                        </div>
-                        <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
-                          This statement is an electronically generated record authenticated by the
-                          Batua Local Ledger Engine. All transactions, credits, and debits reflect
-                          immutable local database records. No physical signature is required.
-                        </p>
-                      </div>
-
-                      <div className="text-left sm:text-right font-mono text-xs space-y-0.5 shrink-0">
-                        <div className="text-muted-foreground">Checksum: {checksum}</div>
-                        <div className="text-muted-foreground">Entries: {txns.length} records verified</div>
-                      </div>
+                  {/* Clean Statement Footer */}
+                  <div className="pt-4 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground statement-section">
+                    <div className="flex items-center gap-1.5 font-medium text-foreground">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                      <span>Electronically generated statement • Batua</span>
                     </div>
-
-                    <div className="pt-3 border-t border-border/70 text-[10px] flex flex-col sm:flex-row items-center justify-between gap-1 text-muted-foreground">
-                      <div>Batua Core Ledger • Privacy-First Architecture</div>
-                      <div>Confidential & Proprietary to the Account Holder</div>
+                    <div className="font-mono text-[11px]">
+                      Ref: {docSerial} • {txns.length} entr{txns.length === 1 ? "y" : "ies"}
                     </div>
                   </div>
                 </>

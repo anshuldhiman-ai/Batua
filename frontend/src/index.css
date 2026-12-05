@@ -1171,9 +1171,10 @@ input:checked + .auth-check-glyph .auth-check-path {
 }
 
 /* ── Clean Print & PDF Generation ── */
+/* margin: 0 removes browser-injected headers (title/date) and footers (http://localhost:...) */
 @page {
   size: A4 portrait;
-  margin: 10mm 12mm 12mm 12mm;
+  margin: 0;
 }
 
 @media print {
@@ -1232,7 +1233,7 @@ input:checked + .auth-check-glyph .auth-check-path {
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
-    padding: 0 !important;
+    padding: 14mm 14mm 12mm 14mm !important;
     margin: 0 auto !important;
     box-shadow: none !important;
     border: none !important;
