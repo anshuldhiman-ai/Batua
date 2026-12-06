@@ -511,40 +511,40 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
             aria-label="Monthly Financial Statement"
             className="statement-modal-dialog relative w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl z-10 my-auto"
           >
-            {/* Header Control Toolbar (uses app theme tokens; hidden when printing PDF) */}
-            <div className="shrink-0 flex flex-col border-b border-border bg-muted/40 px-4 sm:px-6 py-3.5 gap-3 print:hidden">
+            {/* Header Control Toolbar (Batua Premium UI; hidden when printing PDF) */}
+            <div className="shrink-0 flex flex-col border-b border-border bg-card px-5 sm:px-7 py-4 gap-3.5 print:hidden">
               {/* Row 1: Title and Main Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-                    <FileSpreadsheet className="h-4 w-4" />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 border border-primary/20">
+                    <Logo className="h-6 w-6" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-sm sm:text-base font-semibold leading-tight truncate text-balance">
+                    <h2 className="text-base font-semibold tracking-tight leading-tight truncate text-balance">
                       Financial Statement Generator
                     </h2>
-                    <p className="text-xs text-muted-foreground truncate hidden sm:block">
-                      Printable account statement & itemized ledger export
+                    <p className="text-xs text-muted-foreground truncate hidden sm:block mt-0.5">
+                      Customize statement period, preview theme, and export PDF
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* Document Theme Toggle (Paper White vs Executive Dark) */}
                   <button
                     type="button"
                     onClick={() => setDocTheme(isDarkDoc ? "light" : "dark")}
                     title={`Switch document preview to ${isDarkDoc ? "Paper White" : "Executive Dark"}`}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                    className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-muted/50 px-3 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                   >
                     {isDarkDoc ? (
                       <>
-                        <Sun className="h-3.5 w-3.5 text-amber-400" />
+                        <Sun className="h-4 w-4 text-amber-400" />
                         <span className="hidden md:inline">Paper White</span>
                       </>
                     ) : (
                       <>
-                        <Moon className="h-3.5 w-3.5 text-indigo-500" />
+                        <Moon className="h-4 w-4 text-indigo-500" />
                         <span className="hidden md:inline">Executive Dark</span>
                       </>
                     )}
@@ -555,12 +555,12 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     type="button"
                     onClick={handleCopySummary}
                     title="Copy Summary Markdown"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                   >
                     {copied ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <Check className="h-4 w-4 text-emerald-500" />
                     ) : (
-                      <Copy className="h-3.5 w-3.5" />
+                      <Copy className="h-4 w-4" />
                     )}
                     <span className="hidden sm:inline">Copy</span>
                   </button>
@@ -570,9 +570,9 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     type="button"
                     onClick={handleDownloadCSV}
                     title="Export Ledger as CSV"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                   >
-                    <Download className="h-3.5 w-3.5" />
+                    <Download className="h-4 w-4" />
                     <span className="hidden sm:inline">CSV</span>
                   </button>
 
@@ -581,9 +581,9 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     type="button"
                     onClick={handlePrint}
                     title="Print Document or Save as PDF"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 active:scale-[0.98] transition-all duration-200 shadow-sm"
+                    className="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 active:scale-[0.98] transition-all duration-200 shadow-sm"
                   >
-                    <Printer className="h-3.5 w-3.5" />
+                    <Printer className="h-4 w-4" />
                     <span>Print PDF</span>
                   </button>
 
@@ -592,7 +592,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     type="button"
                     onClick={onClose}
                     aria-label="Close statement"
-                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground active:scale-[0.98] transition-all duration-200 ml-1"
+                    className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground active:scale-[0.98] transition-all duration-200"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -600,16 +600,16 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
               </div>
 
               {/* Row 2: Timeline & Range Selectors */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border/60 text-xs">
-                {/* Timeline Mode Tabs */}
-                <div className="flex items-center gap-1 rounded-lg border border-border p-0.5 bg-background">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-border/60 text-xs">
+                {/* Timeline Mode Segmented Control */}
+                <div className="inline-flex items-center gap-1 rounded-xl bg-muted/70 p-1 border border-border/60">
                   <button
                     type="button"
                     onClick={() => setTimelineMode("month")}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium active:scale-[0.98] transition-all duration-200",
+                      "rounded-lg px-3 py-1.5 text-xs font-medium active:scale-[0.98] transition-all duration-200",
                       timelineMode === "month"
-                        ? "bg-primary text-primary-foreground shadow-xs"
+                        ? "bg-card text-foreground shadow-sm border border-border/60"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
@@ -619,9 +619,9 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                     type="button"
                     onClick={() => setTimelineMode("custom")}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium active:scale-[0.98] transition-all duration-200",
+                      "rounded-lg px-3 py-1.5 text-xs font-medium active:scale-[0.98] transition-all duration-200",
                       timelineMode === "custom"
-                        ? "bg-primary text-primary-foreground shadow-xs"
+                        ? "bg-card text-foreground shadow-sm border border-border/60"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
@@ -632,8 +632,8 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                 {/* Date Inputs based on mode */}
                 <div className="flex flex-wrap items-center gap-2">
                   {timelineMode === "month" ? (
-                    <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1">
-                      <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
                       <input
                         type="month"
                         value={selectedMonth}
@@ -642,8 +642,8 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                       />
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1.5">
-                      <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1">
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5">
                         <span className="text-xs text-muted-foreground">From</span>
                         <input
                           type="date"
@@ -653,7 +653,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                         />
                       </div>
                       <span className="text-muted-foreground">→</span>
-                      <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1">
+                      <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5">
                         <span className="text-xs text-muted-foreground">To</span>
                         <input
                           type="date"
@@ -666,32 +666,32 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                   )}
 
                   {/* Preset Pills */}
-                  <div className="hidden lg:flex items-center gap-1">
+                  <div className="hidden lg:flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => applyPreset("this_month")}
-                      className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                     >
                       This Month
                     </button>
                     <button
                       type="button"
                       onClick={() => applyPreset("last_month")}
-                      className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                     >
                       Last Month
                     </button>
                     <button
                       type="button"
                       onClick={() => applyPreset("last_30")}
-                      className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                     >
                       Last 30d
                     </button>
                     <button
                       type="button"
                       onClick={() => applyPreset("last_90")}
-                      className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
+                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
                     >
                       Quarter (90d)
                     </button>
@@ -704,57 +704,59 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
             <div
               id="printable-statement"
               data-theme={docTheme}
-              className="flex-1 overflow-y-auto p-5 sm:p-8 space-y-6 bg-background text-foreground"
+              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 space-y-6 bg-background text-foreground"
             >
               {/* Official Document Header */}
-              <div className="border-b border-border pb-5 space-y-4">
+              <div className="border-b border-border pb-6 space-y-5">
                 {/* Brand & Document Identification */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <Logo className="h-10 w-10 shrink-0" />
+                  <div className="flex items-center gap-3.5">
+                    <Logo className="h-14 w-14 sm:h-16 sm:w-16 shrink-0" />
                     <div>
-                      <div className="font-brand text-2xl font-bold tracking-tight leading-none">
+                      <div className="font-brand text-xl sm:text-2xl font-bold tracking-tight leading-none">
                         Batua
                       </div>
-                      <div className="text-xs text-muted-foreground mt-1">
+                      <div className="text-sm text-muted-foreground mt-1 font-medium">
                         Official Account Statement
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-left sm:text-right space-y-0.5">
-                    <div className="text-base sm:text-lg font-bold tracking-tight text-balance">
+                  <div className="text-left sm:text-right space-y-1">
+                    <div className="text-lg sm:text-xl font-semibold tracking-tight text-balance">
                       {monthTitle}
                     </div>
-                    <div className="text-xs font-mono text-muted-foreground">
+                    <div className="text-sm font-mono text-muted-foreground">
                       {formatStatementDate(startDate)} → {formatStatementDate(endDate)}
                     </div>
                   </div>
                 </div>
 
                 {/* Compact Account Metadata Strip */}
-                <div className="grid grid-cols-3 gap-3 px-4 py-2.5 rounded-xl border border-border bg-card text-card-foreground text-xs">
+                <div className="grid grid-cols-3 gap-4 px-5 py-3.5 rounded-xl border border-border bg-card text-card-foreground">
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                    <div className="text-xs font-medium text-muted-foreground">
                       Account Holder
                     </div>
-                    <div className="font-semibold truncate mt-0.5">
+                    <div className="text-sm font-semibold truncate mt-0.5">
                       {user?.username ? `@${user.username}` : "Personal Account"}
                     </div>
                   </div>
 
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                    <div className="text-xs font-medium text-muted-foreground">
                       Statement Ref
                     </div>
-                    <div className="font-mono font-semibold truncate mt-0.5">{docSerial}</div>
+                    <div className="text-sm font-mono font-semibold truncate mt-0.5">
+                      {docSerial}
+                    </div>
                   </div>
 
                   <div className="text-right">
-                    <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                    <div className="text-xs font-medium text-muted-foreground">
                       Issued On
                     </div>
-                    <div className="font-mono font-semibold truncate mt-0.5">
+                    <div className="text-sm font-mono font-semibold truncate mt-0.5">
                       {formatStatementDate(new Date().toISOString().slice(0, 10))}
                     </div>
                   </div>
@@ -767,60 +769,72 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                 </div>
               ) : (
                 <>
-                  {/* Executive Cash-Flow KPI Summary */}
+                  {/* Executive Cash-Flow KPI Summary (4 Cards in 1 Horizontal Row) */}
                   <div className="space-y-3 statement-section">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       Executive Cash Flow Summary
                     </h3>
 
-                    <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 statement-kpi-grid">
                       {/* Total Inflow */}
                       <div className="statement-kpi-card rounded-xl border border-border bg-card p-3.5 min-w-0 overflow-hidden flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-xs gap-1">
-                          <span className="text-muted-foreground">Total Inflows (Credits)</span>
-                          <TrendingUp className="h-4 w-4 text-emerald-500 shrink-0" />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground truncate">
+                            Total Credits
+                          </span>
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500">
+                            <TrendingUp className="h-3.5 w-3.5" />
+                          </div>
                         </div>
                         <div
                           className={cn(
-                            "mt-2 text-lg sm:text-xl font-bold truncate font-mono",
+                            "mt-2 text-lg sm:text-xl font-bold tracking-tight truncate tabular-nums",
                             isDarkDoc ? "text-emerald-400" : "text-emerald-600"
                           )}
                         >
                           +{formatINR(income)}
                         </div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          {incomeCount} credit transaction{incomeCount !== 1 ? "s" : ""}
+                          {incomeCount} credit{incomeCount !== 1 ? "s" : ""}
                         </div>
                       </div>
 
                       {/* Total Outflow */}
                       <div className="statement-kpi-card rounded-xl border border-border bg-card p-3.5 min-w-0 overflow-hidden flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-xs gap-1">
-                          <span className="text-muted-foreground">Total Outflows (Debits)</span>
-                          <TrendingDown className="h-4 w-4 text-rose-500 shrink-0" />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground truncate">
+                            Total Spent
+                          </span>
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-500">
+                            <TrendingDown className="h-3.5 w-3.5" />
+                          </div>
                         </div>
                         <div
                           className={cn(
-                            "mt-2 text-lg sm:text-xl font-bold truncate font-mono",
+                            "mt-2 text-lg sm:text-xl font-bold tracking-tight truncate tabular-nums",
                             isDarkDoc ? "text-rose-400" : "text-rose-600"
                           )}
                         >
                           {formatINR(expense)}
                         </div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          {expenseCount} debit transaction{expenseCount !== 1 ? "s" : ""}
+                          {expenseCount} debit{expenseCount !== 1 ? "s" : ""}
                         </div>
                       </div>
 
                       {/* Net Cash Flow */}
                       <div className="statement-kpi-card rounded-xl border border-border bg-card p-3.5 min-w-0 overflow-hidden flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-xs gap-1">
-                          <span className="text-muted-foreground">Net Period Change</span>
-                          <Wallet className="h-4 w-4 text-primary shrink-0" />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground truncate">
+                            Net Balance
+                          </span>
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <Wallet className="h-3.5 w-3.5" />
+                          </div>
                         </div>
                         <div
                           className={cn(
-                            "mt-2 text-lg sm:text-xl font-bold truncate font-mono",
+                            "mt-2 text-lg sm:text-xl font-bold tracking-tight truncate tabular-nums",
                             net >= 0
                               ? isDarkDoc
                                 ? "text-emerald-400"
@@ -833,58 +847,57 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                           {net >= 0 ? `+${formatINR(net)}` : `-${formatINR(Math.abs(net))}`}
                         </div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          {net >= 0 ? "Net Positive Flow" : "Net Expenditure Deficit"}
+                          {net >= 0 ? "Positive flow" : "Net deficit"}
                         </div>
                       </div>
 
                       {/* Savings Rate */}
                       <div className="statement-kpi-card rounded-xl border border-border bg-card p-3.5 min-w-0 overflow-hidden flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-xs gap-1">
-                          <span className="text-muted-foreground">Savings Retention</span>
-                          <PiggyBank className="h-4 w-4 text-primary shrink-0" />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground truncate">
+                            Savings Rate
+                          </span>
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <PiggyBank className="h-3.5 w-3.5" />
+                          </div>
                         </div>
-                        <div className="mt-2 text-lg sm:text-xl font-bold truncate font-mono">
+                        <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight truncate tabular-nums">
                           {savingsRate.toFixed(1)}%
                         </div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          Daily burn: {formatINR(avgDailySpend)}
+                          Avg {formatINR(avgDailySpend)}/day
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* ITEMIZE TRANSACTION LEDGER (CORE USER FEATURE) */}
-                  <div className="space-y-3 pt-2">
+                  {/* ITEMIZED TRANSACTION LEDGER */}
+                  <div className="space-y-3.5 pt-1">
                     {/* Ledger Header & Interactive Controls */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
                           <ReceiptText className="h-4 w-4 text-primary" />
-                          <h3
-                            className={cn(
-                              "text-xs font-bold uppercase tracking-wider",
-                              isDarkDoc ? "text-zinc-300" : "text-zinc-700"
-                            )}
-                          >
+                          <h3 className="text-sm font-semibold tracking-tight text-foreground">
                             Itemized Transaction Ledger
                           </h3>
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          Serial chronological record of all debits and credits in this period
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Serial chronological record of all debits and credits
                         </p>
                       </div>
 
                       {/* Ledger Filters (Hidden on Print) */}
                       <div className="flex flex-wrap items-center gap-2 print:hidden">
                         {/* Type Tabs */}
-                        <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5 bg-background text-xs">
+                        <div className="inline-flex items-center gap-0.5 rounded-xl border border-border p-1 bg-muted/60 text-xs">
                           <button
                             type="button"
                             onClick={() => setTxnFilter("all")}
                             className={cn(
-                              "rounded-md px-2 py-0.5 font-medium active:scale-[0.98] transition-all duration-200",
+                              "rounded-lg px-2.5 py-1 font-medium active:scale-[0.98] transition-all duration-200",
                               txnFilter === "all"
-                                ? "bg-primary text-primary-foreground"
+                                ? "bg-card text-foreground shadow-sm"
                                 : "text-muted-foreground hover:text-foreground"
                             )}
                           >
@@ -894,9 +907,9 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                             type="button"
                             onClick={() => setTxnFilter("expenses")}
                             className={cn(
-                              "rounded-md px-2 py-0.5 font-medium active:scale-[0.98] transition-all duration-200",
+                              "rounded-lg px-2.5 py-1 font-medium active:scale-[0.98] transition-all duration-200",
                               txnFilter === "expenses"
-                                ? "bg-primary text-primary-foreground"
+                                ? "bg-card text-foreground shadow-sm"
                                 : "text-muted-foreground hover:text-foreground"
                             )}
                           >
@@ -906,9 +919,9 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                             type="button"
                             onClick={() => setTxnFilter("income")}
                             className={cn(
-                              "rounded-md px-2 py-0.5 font-medium active:scale-[0.98] transition-all duration-200",
+                              "rounded-lg px-2.5 py-1 font-medium active:scale-[0.98] transition-all duration-200",
                               txnFilter === "income"
-                                ? "bg-primary text-primary-foreground"
+                                ? "bg-card text-foreground shadow-sm"
                                 : "text-muted-foreground hover:text-foreground"
                             )}
                           >
@@ -924,7 +937,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                             placeholder="Filter ledger..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            className="h-7 w-32 sm:w-40 rounded-lg border border-border bg-background text-foreground pl-8 pr-2 text-xs outline-none focus:w-48 transition-all duration-200"
+                            className="h-8 w-36 sm:w-44 rounded-xl border border-border bg-background text-foreground pl-8 pr-2.5 text-xs outline-none focus:w-52 transition-all duration-200"
                           />
                         </div>
 
@@ -932,7 +945,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                         <select
                           value={sortOrder}
                           onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                          className="h-7 rounded-lg border border-border bg-background text-foreground px-2 text-xs font-medium outline-none cursor-pointer"
+                          className="h-8 rounded-xl border border-border bg-background text-foreground px-2.5 text-xs font-medium outline-none cursor-pointer"
                         >
                           <option value="date-asc">Date (Ascending)</option>
                           <option value="date-desc">Date (Descending)</option>
@@ -944,19 +957,29 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
 
                     {/* Transaction Ledger Table */}
                     {ledgerItems.length === 0 ? (
-                      <div className="py-8 text-center text-xs rounded-xl border border-border text-muted-foreground">
+                      <div className="py-10 text-center text-sm rounded-xl border border-border text-muted-foreground">
                         No transactions match the selected filters for this timeline.
                       </div>
                     ) : (
                       <div className="statement-table-wrap overflow-x-auto w-full rounded-xl border border-border bg-card">
-                        <table className="w-full text-xs min-w-[540px] print:min-w-full">
+                        <table className="w-full text-sm min-w-[540px] print:min-w-full">
                           <thead className="border-b border-border bg-muted text-muted-foreground sticky top-0 z-10 print:static">
                             <tr>
-                              <th className="py-2.5 px-3 text-left font-semibold w-14">S.No.</th>
-                              <th className="py-2.5 px-3 text-left font-semibold">Item / Particulars</th>
-                              <th className="py-2.5 px-3 text-right font-semibold w-28">Price</th>
-                              <th className="py-2.5 px-3 text-right font-semibold w-32">Total Price</th>
-                              <th className="py-2.5 px-3 text-right font-semibold w-24">Date</th>
+                              <th className="py-3 px-4 text-left text-xs font-semibold uppercase tracking-wider w-16">
+                                S.No.
+                              </th>
+                              <th className="py-3 px-4 text-left text-xs font-semibold uppercase tracking-wider">
+                                Item / Particulars
+                              </th>
+                              <th className="py-3 px-4 text-right text-xs font-semibold uppercase tracking-wider w-28">
+                                Price
+                              </th>
+                              <th className="py-3 px-4 text-right text-xs font-semibold uppercase tracking-wider w-36">
+                                Total Price
+                              </th>
+                              <th className="py-3 px-4 text-right text-xs font-semibold uppercase tracking-wider w-28">
+                                Date
+                              </th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border font-normal">
@@ -972,20 +995,20 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                   key={t.id || `${t.date}-${t.description}-${idx}`}
                                   className={cn(
                                     "transition-colors hover:bg-primary/5",
-                                    idx % 2 === 0 ? "bg-background" : "bg-muted/30"
+                                    idx % 2 === 0 ? "bg-background" : "bg-muted/25"
                                   )}
                                 >
                                   {/* 1. Serial Number */}
-                                  <td className="py-2.5 px-3 font-mono text-xs text-muted-foreground tabular-nums">
+                                  <td className="py-3 px-4 text-sm text-muted-foreground tabular-nums">
                                     {idx + 1}
                                   </td>
 
                                   {/* 2. Name of Things Purchased (clean, no category/method clutter) */}
-                                  <td className="py-2.5 px-3 font-medium">
-                                    <div className="truncate max-w-[240px] sm:max-w-[340px] text-foreground">
+                                  <td className="py-3 px-4 font-medium text-sm">
+                                    <div className="truncate max-w-[260px] sm:max-w-[360px] text-foreground">
                                       {t.description || "Untitled Transaction"}
                                       {qty > 1 && (
-                                        <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">
+                                        <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">
                                           (×{qty})
                                         </span>
                                       )}
@@ -993,14 +1016,14 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                   </td>
 
                                   {/* 3. Unit Price */}
-                                  <td className="py-2.5 px-3 text-right font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                                  <td className="py-3 px-4 text-right text-sm text-muted-foreground whitespace-nowrap tabular-nums">
                                     {formatINR(unitPrice)}
                                   </td>
 
                                   {/* 4. Total Price (Debit = Red, Credit = Green with + sign) */}
                                   <td
                                     className={cn(
-                                      "py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap tabular-nums",
+                                      "py-3 px-4 text-right text-sm font-semibold whitespace-nowrap tabular-nums",
                                       isCredit
                                         ? isDarkDoc
                                           ? "text-emerald-400"
@@ -1014,7 +1037,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                   </td>
 
                                   {/* 5. Date (DD-MM-YY) */}
-                                  <td className="py-2.5 px-3 text-right font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                                  <td className="py-3 px-4 text-right text-sm text-muted-foreground whitespace-nowrap tabular-nums">
                                     {formatStatementDate(t.date)}
                                   </td>
                                 </tr>
@@ -1025,19 +1048,19 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                             <tr>
                               <td
                                 colSpan={3}
-                                className="py-3 px-3 text-left font-bold text-xs uppercase tracking-wider text-foreground"
+                                className="py-3.5 px-4 text-left font-semibold text-sm text-foreground"
                               >
                                 Final Total Spent ({ledgerItems.length} entr{ledgerItems.length === 1 ? "y" : "ies"})
                               </td>
                               <td
                                 className={cn(
-                                  "py-3 px-3 text-right font-mono font-bold text-sm whitespace-nowrap tabular-nums",
+                                  "py-3.5 px-4 text-right font-bold text-base whitespace-nowrap tabular-nums",
                                   isDarkDoc ? "text-rose-400" : "text-rose-600"
                                 )}
                               >
                                 {formatINR(ledgerTotals.totalSpent)}
                               </td>
-                              <td className="py-3 px-3 text-right font-mono text-xs text-muted-foreground whitespace-nowrap">
+                              <td className="py-3.5 px-4 text-right text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                                 {ledgerTotals.totalCredited > 0 && (
                                   <span
                                     className={cn(
@@ -1045,7 +1068,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                       isDarkDoc ? "text-emerald-400" : "text-emerald-600"
                                     )}
                                   >
-                                    +{formatINR(ledgerTotals.totalCredited)} CR
+                                    +{formatINR(ledgerTotals.totalCredited)}
                                   </span>
                                 )}
                               </td>
@@ -1057,12 +1080,12 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                   </div>
 
                   {/* Clean Statement Footer */}
-                  <div className="pt-4 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground statement-section">
+                  <div className="pt-5 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground statement-section">
                     <div className="flex items-center gap-1.5 font-medium text-foreground">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                      <CheckCircle2 className="h-4 w-4 text-primary" />
                       <span>Electronically generated statement • Batua</span>
                     </div>
-                    <div className="font-mono text-[11px]">
+                    <div className="font-mono text-xs">
                       Ref: {docSerial} • {txns.length} entr{txns.length === 1 ? "y" : "ies"}
                     </div>
                   </div>
