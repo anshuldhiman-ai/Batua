@@ -704,8 +704,22 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
             <div
               id="printable-statement"
               data-theme={docTheme}
-              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 space-y-6 bg-background text-foreground"
+              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 bg-background text-foreground"
             >
+              <table className="print-layout-table block w-full print:table">
+                <thead className="hidden print-page-spacer-head">
+                  <tr>
+                    <td className="print-page-spacer-cell" />
+                  </tr>
+                </thead>
+                <tfoot className="hidden print-page-spacer-foot">
+                  <tr>
+                    <td className="print-page-spacer-cell" />
+                  </tr>
+                </tfoot>
+                <tbody className="block w-full print:table-row-group">
+                  <tr className="block w-full print:table-row">
+                    <td className="block w-full space-y-6 p-0 print:table-cell">
               {/* Official Document Header */}
               <div className="border-b border-border pb-6 space-y-5">
                 {/* Brand & Document Identification */}
@@ -962,7 +976,10 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                       </div>
                     ) : (
                       <div className="statement-table-wrap overflow-x-auto w-full rounded-xl border border-border bg-card">
-                        <table className="w-full text-sm min-w-[540px] print:min-w-full">
+                        <table
+                          data-testid="statement-ledger-table"
+                          className="w-full text-sm min-w-[540px] print:min-w-full"
+                        >
                           <thead className="border-b border-border bg-muted text-muted-foreground sticky top-0 z-10 print:static">
                             <tr>
                               <th className="py-3 px-4 text-left text-xs font-semibold uppercase tracking-wider w-16">
@@ -1091,6 +1108,10 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                   </div>
                 </>
               )}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </motion.div>
         </div>

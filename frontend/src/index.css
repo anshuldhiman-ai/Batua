@@ -1239,12 +1239,31 @@ input:checked + .auth-check-glyph .auth-check-path {
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
-    padding: 16mm 14mm 16mm 14mm !important;
+    padding: 0 14mm !important;
     margin: 0 auto !important;
     box-shadow: none !important;
     border: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .print-layout-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  .print-page-spacer-head {
+    display: table-header-group !important;
+  }
+
+  .print-page-spacer-foot {
+    display: table-footer-group !important;
+  }
+
+  .print-page-spacer-cell {
+    height: 14mm !important;
+    padding: 0 !important;
+    border: none !important;
   }
 
   .statement-kpi-grid {
@@ -1282,8 +1301,9 @@ input:checked + .auth-check-glyph .auth-check-path {
     display: table-header-group !important;
   }
 
-  tfoot {
-    display: table-footer-group !important;
+  /* Never repeat tfoot on every page break; Final Total Spent renders once at the end */
+  tfoot:not(.print-page-spacer-foot) {
+    display: table-row-group !important;
   }
 
   /* Remove interactive outlines or focus indicators during print */
