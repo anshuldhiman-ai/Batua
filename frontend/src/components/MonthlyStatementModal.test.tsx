@@ -40,6 +40,11 @@ vi.mock("@/lib/utils-finance", () => ({
   formatINR: vi.fn((v) => `₹${Math.abs(v).toLocaleString("en-IN")}`),
 }));
 
+// Mock ExportDialog so MonthlyStatementModal can render standalone in unit tests
+vi.mock("@/components/ExportDialog", () => ({
+  default: ({ trigger }: { trigger: React.ReactElement }) => trigger,
+}));
+
 // Mock sonner toast
 vi.mock("sonner", () => ({
   toast: {
@@ -175,5 +180,11 @@ describe("MonthlyStatementModal", () => {
     const tfoot = ledgerTable.querySelector("tfoot");
     expect(tfoot?.textContent).toContain("Final Total Spent");
     expect(tfoot?.textContent).toContain("₹6,300");
+
+    // Verify Donut Chart & Insights section renders below the table and old footer is gone
+    expect(screen.getByTestId("statement-donut-insights")).toBeInTheDocument();
+    expect(screen.getByText("Spending Breakdown & Insights")).toBeInTheDocument();
+    expect(screen.getByTestId("statement-export-btn")).toBeInTheDocument();
+    expect(screen.queryByText(/Electronically generated statement/i)).not.toBeInTheDocument();
   });
 });
