@@ -893,6 +893,15 @@ def parse_transaction(text: str, today: datetime | None = None) -> dict:
 
     method, working = _detect_payment(working)
     quantity, working = _detect_quantity(working)
+
+    # Preserve verbatim arithmetic breakdown (e.g. "15+40", "10*2") for price_text
+    # before _detect_amount consumes it.
+    arith_price_text = ""
+    if not each_enum:
+        am = _ARITH_AMOUNT_RE.search(working)
+        if am and _eval_arithmetic(am.group(2)) is not None:
+            arith_price_text = re.sub(r"\s+", "", am.group(2))
+
     amount_abs, explicit_pos, explicit_neg, working = _detect_amount(working)
     date_str, working = _detect_date(working, today)
     category = _detect_category(original)
@@ -923,11 +932,13 @@ def parse_transaction(text: str, today: datetime | None = None) -> dict:
         "txn_type": "credit" if amount >= 0 else "debit",
     }
 
-    # Apply "X of Y each" enumeration if found
+    # Apply "X of Y each" enumeration if found, otherwise preserve arithmetic expression
     if each_enum:
         result["quantity"] = each_enum["quantity"]
         result["amount"] = -abs(each_enum["amount"]) if not is_income else abs(each_enum["amount"])
         result["price_text"] = each_enum["breakdown"]
+    elif arith_price_text:
+        result["price_text"] = arith_price_text
 
     # Local ML fallback when regex couldn't classify the category
     if category == "Other":

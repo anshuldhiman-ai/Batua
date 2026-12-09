@@ -79,6 +79,30 @@ function formatStatementDate(dateStr?: string | null): string {
   return clean;
 }
 
+/**
+ * Format the Price column for a transaction:
+ * - Preserves verbatim arithmetic / quantity expressions like "15+40" -> "₹15+40"
+ *   or "10*2" -> "₹10*2" when stored in `price_text`
+ * - When `quantity > 1` without `price_text`, formats as "₹unitPrice*qty" (e.g. "₹10*2")
+ * - Otherwise formats the single unit price with `formatINR`
+ */
+function formatStatementPrice(t: any): string {
+  const rawText = t?.price_text ? String(t.price_text).trim() : "";
+  if (rawText) {
+    return rawText.includes("₹") || /^(₹|rs\.?|inr)/i.test(rawText)
+      ? rawText
+      : `₹${rawText}`;
+  }
+  const amt = typeof t?.amount === "number" ? t.amount : parseFloat(t?.amount) || 0;
+  const qty = Math.max(1, Number(t?.quantity) || 1);
+  const explicitPrice = typeof t?.price === "number" && t.price > 0 ? t.price : parseFloat(t?.price) || 0;
+  const unitPrice = explicitPrice > 0 ? explicitPrice : Math.round((Math.abs(amt) / qty) * 100) / 100;
+  if (qty > 1) {
+    return `${formatINR(unitPrice)}*${qty}`;
+  }
+  return formatINR(unitPrice);
+}
+
 export default function MonthlyStatementModal({
   open,
   onClose,
@@ -469,11 +493,10 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
     const rows = ledgerItems.map((t, idx) => {
       const amt = typeof t.amount === "number" ? t.amount : parseFloat(t.amount) || 0;
       const qty = Math.max(1, Number(t.quantity) || 1);
-      const unitPrice = Math.round((Math.abs(amt) / qty) * 100) / 100;
       return [
         idx + 1,
         `"${String(t.description || "").replace(/"/g, '""')}"`,
-        unitPrice,
+        `"${formatStatementPrice(t).replace(/"/g, '""')}"`,
         qty,
         amt,
         amt >= 0 ? "Credit" : "Debit",
@@ -1055,9 +1078,9 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                                     })()}
                                   </td>
 
-                                  {/* 3. Unit Price */}
+                                  {/* 3. Unit Price / Verbatim Breakdown (e.g. ₹15+40 or ₹10*2) */}
                                   <td className="py-3 px-4 text-right text-sm text-muted-foreground whitespace-nowrap tabular-nums">
-                                    {formatINR(unitPrice)}
+                                    {formatStatementPrice(t)}
                                   </td>
 
                                   {/* 4. Total Price (Debit = Red, Credit = Green with + sign) */}
