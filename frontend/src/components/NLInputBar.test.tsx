@@ -88,17 +88,33 @@ describe("NLInputBar Component", () => {
     return screen.getAllByTestId("nl-input")[0];
   }
 
-  it("renders the input bar with tabs", () => {
+  it("renders a single unified entry area with the split '+' checkbox", () => {
     renderBar();
-    expect(screen.getByTestId("tabs")).toBeInTheDocument();
     expect(firstInput()).toBeInTheDocument();
+    expect(screen.getByTestId("nl-split-plus-checkbox")).toBeInTheDocument();
+    expect(screen.queryByTestId("nl-tab-recurring")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("nl-tab-bulk")).not.toBeInTheDocument();
   });
 
-  it("has One-off, Repeat monthly, and Paste many tabs", () => {
+  it("splits '+' items into bulk transactions when split '+' checkbox is checked", async () => {
+    mockedPost.mockResolvedValueOnce({
+      data: {
+        items: [
+          { kind: "single", description: "Coffee", amount: -40, category: "Snacks" },
+          { kind: "single", description: "Tea", amount: -20, category: "Snacks" },
+        ],
+      },
+    } as any);
     renderBar();
-    expect(screen.getByTestId("nl-tab-single")).toHaveTextContent(/one.?off/i);
-    expect(screen.getByTestId("nl-tab-recurring")).toHaveTextContent(/repeat/i);
-    expect(screen.getByTestId("nl-tab-bulk")).toHaveTextContent(/paste/i);
+    fireEvent.click(screen.getByTestId("nl-split-plus-checkbox"));
+    const input = firstInput();
+    fireEvent.change(input, { target: { value: "coffee 40 + tea 20" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith("/parse-nl/bulk", {
+        text: "coffee 40\ntea 20",
+      });
+    });
   });
 
   it("calls the parse API when Enter is pressed with text", async () => {
@@ -284,10 +300,10 @@ describe("NLInputBar Component", () => {
 
       const input = await typeAndAwaitSuggestions("zomato");
       const openLists = suggestionLists();
-      expect(openLists.length).toBeGreaterThan(1);
+      expect(openLists).toHaveLength(1);
 
       fireEvent.keyDown(input, { key: "Escape" });
-      await waitFor(() => expect(suggestionLists()).toHaveLength(openLists.length - 1));
+      await waitFor(() => expect(suggestionLists()).toHaveLength(0));
 
       // The typed text is left exactly as the user had it, and the next Enter
       // parses that raw line rather than a suggestion.

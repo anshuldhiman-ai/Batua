@@ -280,13 +280,9 @@ def test_analysis_intent_routes_to_pattern_analyzer(client):
 
 
 def test_unmatched_finance_question_gets_freeform_or_canned_fallback(client):
-    """No pattern handler matches this question, but it's clearly on-topic
-    (contains a finance term) — chat_engine should either hand it to the
-    local LLM for a grounded freeform reply (when Ollama is reachable) or
-    fall back to ml_rag's canned "couldn't match" answer (when it isn't).
-    Either way it must not 500 and must return a non-empty answer."""
-    import local_llm
-
+    """No pattern handler matches this question, but it's clearly on-topic —
+    without a local LLM, chat_engine returns ml_rag's deterministic unknown
+    fallback without erroring."""
     _seed(client)
     r = client.post("/api/ml/qa", json={
         "question": "How is my money looking these days",
@@ -297,10 +293,7 @@ def test_unmatched_finance_question_gets_freeform_or_canned_fallback(client):
     body = r.json()
     assert body["intent"] == "query"
     assert body["answer"]
-    if local_llm.is_enabled():
-        assert body["type"] == "freeform"
-    else:
-        assert body["type"] == "unknown"
+    assert body["type"] == "unknown"
 
 
 def test_comparison_intent_compares_categories(client):

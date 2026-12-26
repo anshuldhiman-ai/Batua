@@ -10,7 +10,6 @@ import ml_nlp
 import ml_analytics
 import ml_goals
 import ml_rag
-import local_llm
 import chat_engine
 from pydantic import BaseModel
 
@@ -43,9 +42,8 @@ class GoalCreate(BaseModel):
 
 class QuestionRequest(BaseModel):
     question: str
-    # "rules" (patterns only) | "llm" (local model answers) | "hybrid"
-    # (patterns compute, model rewords). Chosen in Settings on the frontend.
-    mode: str = "hybrid"
+    # Always processed via deterministic data-grounded rules (no local LLM).
+    mode: str = "rules"
     # Optional — when present, the question is routed through chat_engine
     # for session memory + follow-up resolution. Omitted -> identical
     # behavior to before (no new I/O), for backward compatibility.
@@ -132,10 +130,8 @@ async def ml_status():
         "nlp_parser_mode": "spacy" if parser and parser._initialized else "rules_fallback",
         "classifier_available": classifier._initialized if classifier else False,
         "gemini_available": False,  # Will be updated if needed
-        # What the Natural Q&A runs on: pattern-matched answers, optionally
-        # reworded by a local Ollama model when the server is reachable.
-        "qa_llm_enabled": local_llm.is_enabled(),
-        "qa_llm_model": local_llm.model_name(),
+        "qa_llm_enabled": False,
+        "qa_llm_model": None,
     }
 
 
@@ -371,10 +367,8 @@ async def ask_question(request: QuestionRequest):
         storage = get_storage()
         transactions = await storage.all("transactions")
 
-        # Normalize mode names to match backend expectations
-        mode = request.mode
-        if mode == "llama":
-            mode = "llm"  # Frontend uses "llama", backend expects "llm"
+        # Always answer using deterministic data-grounded rules (no local Ollama/LLM).
+        mode = "rules"
 
         if not request.session_id:
             qa = ml_rag.get_qa_system()

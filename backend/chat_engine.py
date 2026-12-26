@@ -12,7 +12,6 @@ import re
 from datetime import datetime
 from typing import Any, Literal
 
-import local_llm
 import ml_analytics
 import ml_goals
 import ml_rag
@@ -166,17 +165,7 @@ def _slim_details(result: dict) -> dict:
 
 
 def _summarize_turns(fold_turns: list[dict], prior_summary: str) -> str:
-    lines = [f"{t.get('role')}: {t.get('content', '')}" for t in fold_turns]
-    joined = "\n".join(lines)
-    if local_llm.is_enabled():
-        prompt = (
-            f"Prior summary: {prior_summary or '(none)'}\n\n"
-            f"New turns to fold in:\n{joined}"
-        )
-        reply = local_llm.chat(_SUMMARY_SYSTEM, prompt, temperature=0.3)
-        if reply:
-            return reply.strip()
-    # Deterministic fallback when the local LLM is unavailable.
+    """Deterministic rolling summary without external/local LLM calls."""
     fallback = " ".join(f"{t.get('role')}: {t.get('content', '')}" for t in fold_turns)
     combined = f"{prior_summary} {fallback}".strip() if prior_summary else fallback
     return combined[:800]
@@ -381,31 +370,8 @@ def _route_intent(intent: str, question: str, transactions: list[dict], mode: st
 
 
 def _freeform_fallback(question: str, transactions: list[dict], turns: list[dict]) -> str | None:
-    """Grounded freeform reply for on-topic questions no pattern handler
-    matched. Feeds the model a verified digest (so figures stay real) plus
-    the recent conversation for pronoun/context resolution. Returns None if
-    the local LLM is unreachable or replies empty — caller keeps the canned
-    "couldn't match that" answer in that case."""
-    if not local_llm.is_enabled():
-        return None
-    qa = ml_rag.get_qa_system()
-    idx = qa.build_index(transactions)
-    digest = qa.context_digest(idx)
-    messages = [{"role": "system", "content": f"{_FREEFORM_SYSTEM}\n\nVerified financial summary:\n{digest}"}]
-    for turn in turns[-MAX_VERBATIM_TURNS:]:
-        content = turn.get("content") or ""
-        if not content:
-            continue
-        role = "assistant" if turn.get("role") == "assistant" else "user"
-        messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": question})
-    reply = local_llm.chat_messages(messages, temperature=0.6)
-    if reply and qa._has_invented_amounts(digest, reply):
-        # The model drifted and stated a ₹ figure that isn't in the digest —
-        # discard it so the caller keeps the grounded canned answer.
-        logger.warning("freeform reply invented a ₹ amount not in the digest; discarding")
-        return None
-    return reply
+    """Local LLM fallback removed; always defer to deterministic rules."""
+    return None
 
 
 # ---------------------------------------------------------------------- #

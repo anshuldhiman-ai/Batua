@@ -157,26 +157,12 @@ def _probe_dependencies() -> tuple[dict, bool]:
         results["ml_analytics"] = f"unavailable: {str(e)}"
         degraded = True
 
-    # Local LLM (Ollama), when enabled
-    try:
-        import local_llm
-        results["local_llm"] = "healthy" if local_llm.is_enabled() else "unavailable"
-    except Exception as e:
-        results["local_llm"] = f"error: {str(e)}"
-
     # Excel loader
     try:
         import excel_loader  # noqa: F401
         results["excel_loader"] = "healthy"
     except Exception as e:
         results["excel_loader"] = f"unavailable: {str(e)}"
-
-    # Transcription
-    try:
-        import transcribe  # noqa: F401
-        results["transcription"] = "healthy"
-    except Exception as e:
-        results["transcription"] = f"unavailable: {str(e)}"
 
     return results, degraded
 

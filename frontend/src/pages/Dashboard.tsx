@@ -9,7 +9,7 @@ import {
   LineChart,
   PieChart,
   AlertTriangle,
-  Sparkles,
+  Zap,
   Lightbulb,
   RefreshCw,
   Plus,
@@ -138,7 +138,7 @@ function MetricsError({ onRetry }: { onRetry: () => void }) {
 
 export default function Dashboard() {
   const queryClient = useQueryClient();
-  const [insightsMode, setInsightsMode] = useLocalStorage("batua-qa-mode", "hybrid");
+  const insightsMode = "rules";
   const [drill, setDrill] = React.useState(null);
   const [refreshing, setRefreshing] = React.useState(false);
   const [geminiAvailable, setGeminiAvailable] = React.useState(false);
@@ -489,7 +489,7 @@ export default function Dashboard() {
           <Card className="border-primary/20 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent">
             <CardContent className="relative flex items-start gap-3 px-4 py-3.5">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/15">
-                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                <Lightbulb className="h-3.5 w-3.5 text-primary" />
               </div>
               <p className="text-sm leading-relaxed">
                 <span className="font-semibold text-primary">Key insight · </span>
@@ -607,7 +607,7 @@ export default function Dashboard() {
           <CardHeader>
             <CardTitle className="flex items-center justify-between gap-2 text-sm">
               <span className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" />
+                <Zap className="h-4 w-4 text-primary" />
                 AI Insights
                 {insights?.source === "gemini" ? (
                   <Badge variant="default" className="ml-1">Gemini</Badge>

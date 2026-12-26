@@ -6,10 +6,9 @@ import {
   X,
   Send,
   Mic,
-  Cpu,
   RotateCcw,
   ChevronRight,
-  Sparkles,
+  Bot,
   ArrowDown,
   TrendingDown,
   PiggyBank,
@@ -30,9 +29,8 @@ import { useLocalStorage } from "@/hooks/useLocalStorage";
  * Floating conversational assistant — a round launcher button (bottom-right)
  * that opens a chat panel. Rendered only on the AI Insights page.
  *
- * Answers are computed by the backend's pattern-matching Q&A engine and,
- * when an Ollama server is reachable, reworded by the configured local LLM
- * (shown in the panel header).
+ * Answers are computed directly from your stored transactions using Batua's
+ * deterministic analytics and pattern-matching engine.
  */
 
 // Icons cycled through the welcome starter-prompt cards, so each suggestion
@@ -66,7 +64,7 @@ function AssistantAvatar({ className }) {
         className
       )}
     >
-      <Sparkles className="h-3.5 w-3.5" />
+      <Bot className="h-3.5 w-3.5" />
     </div>
   );
 }
@@ -198,21 +196,15 @@ export default function QAChatWidget() {
   const [input, setInput] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [suggestions, setSuggestions] = React.useState([]);
-  const [llm, setLlm] = React.useState(null); // { enabled, model }
-  const [qaMode] = useLocalStorage("batua-qa-mode", "hybrid");
   // Persisted across reloads so the backend can restore this conversation's
   // memory; generated once per browser via crypto.randomUUID().
   const [sessionId, setSessionId] = useLocalStorage("batua-chat-session-id", null);
 
-  // Voice input
+  // Voice input (browser microphone via Web Speech API)
   const [recording, setRecording] = React.useState(false);
   const [supported, setSupported] = React.useState(true);
   const [interim, setInterim] = React.useState("");
   const recognitionRef = React.useRef(null);
-  // Whisper (local offline transcription via backend)
-  const [whisperAvailable, setWhisperAvailable] = React.useState(false);
-  const mediaRecorderRef = React.useRef(null);
-  const audioChunksRef = React.useRef([]);
 
   // Audio visualizer state
   const [micVolume, setMicVolume] = React.useState(0);
@@ -287,28 +279,12 @@ export default function QAChatWidget() {
     api.get("/ml/qa/suggestions")
       .then((r) => setSuggestions(r.data?.suggestions || []))
       .catch(() => setSuggestions([]));
-    api.get("/ml/ml-status")
-      .then((r) => setLlm({ enabled: Boolean(r.data?.qa_llm_enabled), model: r.data?.qa_llm_model }))
-      .catch(() => setLlm(null));
-
-    // Check if local Whisper transcription is available on the backend
-    api.get("/transcribe/status")
-      .then((r) => {
-        if (r.data?.available) {
-          setWhisperAvailable(true);
-          setSupported(true); // Whisper works regardless of browser Speech API
-        }
-      })
-      .catch(() => setWhisperAvailable(false));
 
     if (!sessionId) setSessionId(crypto.randomUUID());
 
     return () => {
       recognitionRef.current?.abort?.();
       recognitionRef.current = null;
-      if (mediaRecorderRef.current?.state === "recording") {
-        mediaRecorderRef.current.stop();
-      }
       stopAudioAnalysis();
     };
   }, []);
@@ -372,7 +348,7 @@ export default function QAChatWidget() {
     setHistory((prev) => [...prev, { role: "user", content: text, at: Date.now() }]);
     setInput("");
     try {
-      const { data } = await api.post("/ml/qa", { question: text, mode: qaMode, session_id: sessionId });
+      const { data } = await api.post("/ml/qa", { question: text, mode: "rules", session_id: sessionId });
       setHistory((prev) => [
         ...prev,
         { role: "system", content: data.answer || "No response received", type: data.type, details: data, at: Date.now() },
@@ -403,127 +379,43 @@ export default function QAChatWidget() {
     toast.success("Conversation cleared");
   };
 
-  /* ── Whisper-based recording (local, offline) ──────────────────────── */
-  const startWhisperRecording = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-          ? "audio/webm;codecs=opus"
-          : "audio/webm",
-      });
-      mediaRecorderRef.current = mediaRecorder;
-      audioChunksRef.current = [];
-
-      // Start volume analysis for blinking/active state
-      startAudioAnalysis(stream);
-
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
-      };
-
-      mediaRecorder.onstop = async () => {
-        // Stop audio visualizer and release mic tracks
-        stopAudioAnalysis();
-        stream.getTracks().forEach((t) => t.stop());
-
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-        audioChunksRef.current = [];
-        if (blob.size < 100) {
-          toast.error("Recording was too short. Try again.");
-          return;
-        }
-
-        setInterim("Transcribing…");
-        try {
-          const form = new FormData();
-          form.append("file", blob, "voice.webm");
-          const { data } = await api.post("/transcribe", form, {
-            timeout: 30000,
-          });
-          const transcript = data?.text?.trim();
-          setInterim("");
-          if (!transcript) {
-            toast.error("Couldn't understand that — try speaking louder or longer.");
-            return;
-          }
-          setInput(transcript);
-          toast.success(`Heard: "${transcript}"`, { duration: 1800 });
-          submit(transcript);
-        } catch (err) {
-          setInterim("");
-          const detail = err.response?.data?.detail || "Transcription failed. Try again.";
-          toast.error(detail, { duration: 3500 });
-        }
-      };
-
-      mediaRecorder.onerror = () => {
-        stopAudioAnalysis();
-        stream.getTracks().forEach((t) => t.stop());
-        setRecording(false);
-        setInterim("");
-        toast.error("Recording failed. Please try again.");
-      };
-
-      mediaRecorder.start(250);
-      setRecording(true);
-      setInterim("Listening (Offline Voice)…");
-      toast.info("Listening (Offline Voice)… ask your question", { duration: 2500 });
-    } catch (err) {
-      console.error(err);
-      if (err.name === "NotAllowedError") {
-        toast.error("Microphone permission denied. Allow it in your browser settings.");
-      } else {
-        toast.error("Could not access microphone. Please check your device settings.");
-      }
-      setRecording(false);
-      setInterim("");
-      stopAudioAnalysis();
-    }
-  };
-
-  const stopWhisperRecording = () => {
-    if (mediaRecorderRef.current?.state === "recording") {
-      mediaRecorderRef.current.stop();
-    }
-    setRecording(false);
-  };
-
-  /* ── Browser Speech API recording (cloud, fallback) ────────────────── */
-  const startBrowserRecording = async () => {
-    // Try requesting mic stream pure for real-time visual feedback
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      visualStreamRef.current = stream;
-      startAudioAnalysis(stream);
-    } catch (e) {
-      console.warn("Could not start visual feedback stream", e);
-    }
-
+  /* ── Browser Speech API recording ──────────────────────────────────── */
+  const latestInterimRef = React.useRef("");
+  const startBrowserRecording = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      toast.error("Browser speech recognition is not supported here. Use Chrome or Edge.");
+      return;
+    }
     const recognition = new SpeechRecognition();
     recognitionRef.current = recognition;
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.lang = "en-IN";
     recognition.maxAlternatives = 1;
+    latestInterimRef.current = "";
 
     recognition.onstart = () => {
       setRecording(true);
-      setInterim("");
-      toast.info("Listening (Cloud Speech)… ask your question", { duration: 2000 });
+      setInterim("Listening…");
     };
     recognition.onresult = (event) => {
       let finalText = "";
       let interimText = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (let i = 0; i < event.results.length; i++) {
         const res = event.results[i];
-        if (res.isFinal) finalText += res[0].transcript;
-        else interimText += res[0].transcript;
+        const part = res[0]?.transcript || "";
+        if (res.isFinal) finalText += `${part} `;
+        else interimText += `${part} `;
       }
-      if (interimText) setInterim(interimText);
-      if (finalText) {
+      const combined = `${finalText}${interimText}`.trim();
+      if (combined) {
+        latestInterimRef.current = combined;
+        setInterim(combined);
+      }
+      if (finalText.trim()) {
         const transcript = finalText.trim();
+        latestInterimRef.current = "";
         setInterim("");
         setInput(transcript);
         toast.success(`Heard: "${transcript}"`, { duration: 1800 });
@@ -532,30 +424,29 @@ export default function QAChatWidget() {
     };
     recognition.onerror = (e) => {
       const code = e.error || "unknown";
-      
-      // Auto-fallback to local Whisper recording if cloud fails due to connection/network
-      if (code === "network" && whisperAvailable) {
-        stopAudioAnalysis();
-        toast.info("Cloud voice engine offline. Switching to local transcription...");
-        startWhisperRecording();
-        return;
-      }
-
       const messages = {
         "not-allowed": "Microphone permission denied. Allow it in your browser settings.",
-        "service-not-allowed": "Speech service blocked. Try Chrome/Edge on https:// or localhost.",
-        "no-speech": "Didn't catch anything — try again a little louder.",
-        "audio-capture": "No microphone found.",
-        "network": "Speech recognition requires an internet connection (audio is processed by Google's servers). Check your connection and try again.",
+        "service-not-allowed": "Speech service blocked. Use Chrome or Edge on localhost or HTTPS.",
+        "no-speech": "Didn't catch any speech — tap the mic and speak clearly.",
+        "audio-capture": "No working microphone was detected.",
+        "network": "Browser speech recognition needs an internet connection. Check your connection and try again.",
         "aborted": "",
       };
       const msg = messages[code] || `Voice input error (${code})`;
       if (msg) toast.error(msg, { duration: 3500 });
       setRecording(false);
       setInterim("");
+      latestInterimRef.current = "";
       stopAudioAnalysis();
     };
     recognition.onend = () => {
+      const leftover = latestInterimRef.current.trim();
+      latestInterimRef.current = "";
+      if (leftover) {
+        setInput(leftover);
+        toast.success(`Heard: "${leftover}"`, { duration: 1800 });
+        submit(leftover);
+      }
       setRecording(false);
       setInterim("");
       recognitionRef.current = null;
@@ -563,7 +454,10 @@ export default function QAChatWidget() {
     };
 
     try {
+      // Start synchronously inside click handler with no competing getUserMedia stream.
       recognition.start();
+      setRecording(true);
+      setInterim("Listening…");
     } catch (err) {
       console.error(err);
       toast.error("Could not start voice input. Please try again.");
@@ -580,29 +474,18 @@ export default function QAChatWidget() {
     setInterim("");
   };
 
-  /* ── Toggle: pick Browser first (for live text), with automatic Whisper fallback ──── */
   const toggleRecording = () => {
-    if (!supported && !whisperAvailable) {
-      toast.error("Speech recognition not supported. Install faster-whisper on the server, or use Chrome/Edge.");
+    if (!supported) {
+      toast.error("Browser speech recognition is not supported here. Try Chrome or Edge.");
       return;
     }
 
     if (recording) {
-      if (mediaRecorderRef.current?.state === "recording") {
-        stopWhisperRecording();
-      } else {
-        stopBrowserRecording();
-      }
+      stopBrowserRecording();
       return;
     }
 
-    // Try browser SpeechRecognition first for real-time live preview
-    // If it triggers connection/network error, it automatically falls back to local Whisper.
-    if (supported) {
-      startBrowserRecording();
-    } else {
-      startWhisperRecording();
-    }
+    startBrowserRecording();
   };
 
   const starters = (suggestions.length ? suggestions : FALLBACK_STARTERS).slice(0, 4);
@@ -629,23 +512,11 @@ export default function QAChatWidget() {
                 <p className="font-display text-xs font-semibold leading-tight">Batua Assistant</p>
                 <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
                   <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  {llm?.enabled ? `Online · ${llm.model}` : "Online · Smart rules"}
+                  Grounded in your transactions
                 </p>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <Badge
-                variant={llm?.enabled ? "success" : "outline"}
-                className="hidden gap-1 sm:inline-flex"
-                title={
-                  llm?.enabled
-                    ? `Answers are phrased by ${llm.model} running locally via Ollama`
-                    : "Answers use the built-in rules engine (start Ollama for natural phrasing)"
-                }
-              >
-                <Cpu className="h-3 w-3" />
-                {llm?.enabled ? "AI" : "Rules"}
-              </Badge>
               {history.length > 0 && (
                 <button
                   type="button"
@@ -812,15 +683,11 @@ export default function QAChatWidget() {
                   aria-pressed={recording}
                   aria-label={recording ? "Stop voice input" : "Start voice input"}
                   className={cn(
-                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-75",
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
                     recording
-                      ? "bg-red-500 text-white"
+                      ? "animate-pulse bg-red-500 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   )}
-                  style={recording ? {
-                    transform: `scale(${1 + (micVolume / 280)})`,
-                    boxShadow: `0 0 ${8 + (micVolume / 3)}px rgba(239, 68, 68, ${0.5 + (micVolume / 100)})`,
-                  } : undefined}
                   title={recording ? "Tap to stop" : "Tap to ask with voice"}
                 >
                   <Mic className="h-4 w-4" />
@@ -869,7 +736,7 @@ export default function QAChatWidget() {
           <>
             <MessageSquare className="h-6 w-6" />
             <span className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-background bg-card text-primary shadow">
-              <Sparkles className="h-2.5 w-2.5" />
+              <Bot className="h-2.5 w-2.5" />
             </span>
           </>
         )}

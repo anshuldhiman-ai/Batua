@@ -1,6 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { Sparkles, Wand2, Check, X, Loader2, Repeat, List, Mic, Split } from "lucide-react";
+import { Wand2, Check, X, Loader2, Mic, Split } from "lucide-react";
 import { toast } from "sonner";
 
 import { Card } from "@/components/ui/card";
@@ -8,10 +8,9 @@ import AnimatedGlowBorder from "@/components/AnimatedGlowBorder";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import MonthPicker from "@/components/MonthPicker";
 import { DateInput, DayInput } from "@/components/ui/date-input";
-import { api, formatINR, upcomingMonths, currentYearMonth, priceBreakdown } from "@/lib/utils-finance";
+import { api, formatINR, priceBreakdown } from "@/lib/utils-finance";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { cn } from "@/lib/utils";
 
@@ -71,12 +70,6 @@ declare global {
   }
 }
 
-const SINGLE_EXAMPLES = [
-  "zomato 450 yesterday upi",
-  "salary +85000 5th may",
-  "petrol 1200 10/05/2026 hdfc",
-];
-
 // Shown while the backend lists are loading (or offline) so the pickers in the
 // preview always have something to offer.
 const FALLBACK_CATEGORIES = [
@@ -91,22 +84,8 @@ const FALLBACK_PAYMENT_METHODS = [
   "HDFC", "SBI", "ICICI", "Axis",
 ];
 
-const RECURRING_EXAMPLES = [
-  "salary +5k on 1st every month",
-  "sip 1k monthly from jan to jun 2026",
-  "rent -15000 monthly for 2026",
-  "netflix 649 monthly on 5th",
-];
-
-const BULK_PLACEHOLDER = `salary +5k on 1st every month
-sip 1k monthly
-zomato 450 yesterday upi
-rent -15000 monthly for 2026`;
-
 export default function NLInputBar({ onSaved }) {
-  const [mode, setMode] = React.useState("single");
   const [text, setText] = React.useState("");
-  const [bulkText, setBulkText] = React.useState("");
   const [parsing, setParsing] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [draft, setDraft] = React.useState(null);
@@ -114,8 +93,8 @@ export default function NLInputBar({ onSaved }) {
   const [categories, setCategories] = React.useState(FALLBACK_CATEGORIES);
   const [paymentMethods, setPaymentMethods] = React.useState(FALLBACK_PAYMENT_METHODS);
   const [descriptions, setDescriptions] = React.useState([]);
-  // When a single line lists several priced items ("banana + mango 50+20"),
-  // the user can save it as one entry or split it into N separate ones.
+  // When checked, "+" separates multiple transactions and splits them automatically.
+  const [splitPlus, setSplitPlus] = React.useState(false);
   const [split, setSplit] = React.useState(false);
 
   // Load the real category + payment lists once so the preview offers pickers
@@ -142,50 +121,43 @@ export default function NLInputBar({ onSaved }) {
     if (!textToParse) return;
     setParsing(true);
     try {
+      // Multi-line input always parses as bulk entries
+      if (textToParse.includes("\n")) {
+        const { data } = await api.post("/parse-nl/bulk", { text: textToParse });
+        setBulkDrafts(data.items || []);
+        setDraft(null);
+        return;
+      }
+
+      // When "Split + into multiple transactions" is checked, split "+"-joined items
+      if (splitPlus && textToParse.includes("+")) {
+        const plusParts = textToParse
+          .split(/\s*\+\s*/)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        // If each part looks like its own item (has letters + digits), parse as bulk
+        const allItems =
+          plusParts.length >= 2 &&
+          plusParts.every((p) => /[A-Za-z]/.test(p) && /\d/.test(p));
+        if (allItems) {
+          const { data } = await api.post("/parse-nl/bulk", {
+            text: plusParts.join("\n"),
+          });
+          setBulkDrafts(data.items || []);
+          setDraft(null);
+          return;
+        }
+      }
+
       const { data } = await api.post("/parse-nl", {
         text: textToParse,
-        force_recurring: mode === "recurring",
+        force_recurring: false,
       });
-      const draftData =
-        mode === "recurring" && data.kind !== "recurring"
-          ? toRecurringDraft(data)
-          : data;
-      setDraft(draftData);
+      setDraft(data);
       setBulkDrafts(null);
-      setSplit(false);
+      setSplit(Boolean(splitPlus && data?.fragments?.length > 1));
     } catch {
       toast.error("Could not parse that. Try rephrasing.");
-    } finally {
-      setParsing(false);
-    }
-  };
-
-  /** Fallback when backend returns a single txn on the Repeat monthly tab. */
-  function toRecurringDraft(single) {
-    const months = upcomingMonths(12, currentYearMonth());
-    return {
-      kind: "recurring",
-      description: single.description,
-      amount: single.amount,
-      category: single.category,
-      payment_method: single.payment_method || "",
-      notes: "",
-      day: single.date ? parseInt(single.date.slice(8, 10), 10) || 1 : 1,
-      months,
-      count: months.length,
-      total: round2(single.amount * months.length),
-    };
-  }
-
-  const parseBulk = async () => {
-    if (!bulkText.trim()) return;
-    setParsing(true);
-    try {
-      const { data } = await api.post("/parse-nl/bulk", { text: bulkText });
-      setBulkDrafts(data.items);
-      setDraft(null);
-    } catch {
-      toast.error("Could not parse lines. Check the format.");
     } finally {
       setParsing(false);
     }
@@ -194,7 +166,6 @@ export default function NLInputBar({ onSaved }) {
   /** Route parsed voice items into the single/bulk preview. */
   const applyVoiceItems = (items) => {
     if (items.length > 1) {
-      setMode("bulk");
       setBulkDrafts(items);
       setDraft(null);
     } else if (items.length === 1) {
@@ -210,41 +181,12 @@ export default function NLInputBar({ onSaved }) {
     const spoken = transcript.trim();
     if (!spoken) return;
     setText(spoken);
-    setBulkText(spoken);
     setParsing(true);
     try {
       const { data } = await api.post("/parse-nl/voice", { text: spoken });
       applyVoiceItems(data.items || []);
     } catch {
       toast.error("Could not parse that voice note. Try speaking a little slower.");
-    } finally {
-      setParsing(false);
-    }
-  };
-
-  // Offline path: upload recorded audio; the server transcribes AND parses it.
-  const transcribeAudio = async (blob) => {
-    if (!blob || !blob.size) return;
-    setParsing(true);
-    try {
-      const form = new FormData();
-      const ext = (blob.type.split("/")[1] || "webm").split(";")[0];
-      form.append("file", blob, `voice.${ext}`);
-      const { data } = await api.post("/transcribe", form);
-      const spoken = (data.text || "").trim();
-      if (spoken) {
-        setText(spoken);
-        setBulkText(spoken);
-        toast.success(`Heard: "${spoken}"`, { duration: 2200 });
-      }
-      applyVoiceItems(data.items || []);
-    } catch (err) {
-      const status = err?.response?.status;
-      if (status === 503) {
-        toast.error("Offline voice isn't set up on the server yet.");
-      } else {
-        toast.error("Could not transcribe that. Please try again.");
-      }
     } finally {
       setParsing(false);
     }
@@ -360,7 +302,6 @@ export default function NLInputBar({ onSaved }) {
 
   const resetAll = () => {
     setText("");
-    setBulkText("");
     setDraft(null);
     setBulkDrafts(null);
     setSplit(false);
@@ -394,77 +335,54 @@ export default function NLInputBar({ onSaved }) {
       className="relative overflow-hidden rounded-2xl border-border/70 bg-card shadow-sm"
     >
       <div className="relative z-10 p-5 sm:p-6">
-        <div className="mb-4">
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Quick add</p>
-          <div className="mt-0.5 flex items-center gap-2 text-sm font-medium">
-            <Sparkles className="h-4 w-4 text-primary" />
-            Type it the way you’d say it
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+              Quick add
+            </p>
+            <div className="mt-0.5 text-sm font-medium text-foreground">
+              Type or speak your transaction
+            </div>
           </div>
+
+          <label className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground cursor-pointer select-none hover:bg-muted/70 transition-colors">
+            <input
+              type="checkbox"
+              data-testid="nl-split-plus-checkbox"
+              checked={splitPlus}
+              onChange={(e) => setSplitPlus(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+            />
+            <span>Split &lsquo;+&rsquo; into multiple transactions</span>
+          </label>
         </div>
 
-        <Tabs value={mode} onValueChange={(v) => { setMode(v); resetAll(); }}>
-          <TabsList className="mb-1 w-full justify-start">
-            <TabsTrigger value="single" data-testid="nl-tab-single">One-off</TabsTrigger>
-            <TabsTrigger value="recurring" data-testid="nl-tab-recurring">
-              <Repeat className="mr-1 h-3.5 w-3.5" /> Repeat monthly
-            </TabsTrigger>
-            <TabsTrigger value="bulk" data-testid="nl-tab-bulk">
-              <List className="mr-1 h-3.5 w-3.5" /> Paste many
-            </TabsTrigger>
-          </TabsList>
+        <InputRow
+          value={text}
+          onChange={(v) => { setLastPicked(""); setText(v); }}
+          onPick={pickSuggestion}
+          lastPicked={lastPicked}
+          onParse={parseSingle}
+          onVoiceResult={parseVoiceTranscript}
+          parsing={parsing}
+          placeholder="Describe an expense, income, or multiple items…"
+          descriptions={descriptions}
+        />
 
-          <TabsContent value="single">
-            <InputRow
-              value={text}
-              onChange={(v) => { setLastPicked(""); setText(v); }}
-              onPick={pickSuggestion}
-              lastPicked={lastPicked}
-              onParse={parseSingle}
-              onVoiceResult={parseVoiceTranscript}
-              onAudioResult={transcribeAudio}
-              parsing={parsing}
-              placeholder='e.g. "zomato 450 yesterday upi"'
-              descriptions={descriptions}
-            />
-            <ExampleChips examples={SINGLE_EXAMPLES} onPick={setText} />
-          </TabsContent>
-
-          <TabsContent value="recurring">
-            <InputRow
-              value={text}
-              onChange={(v) => { setLastPicked(""); setText(v); }}
-              onPick={pickSuggestion}
-              lastPicked={lastPicked}
-              onParse={parseSingle}
-              onVoiceResult={parseVoiceTranscript}
-              onAudioResult={transcribeAudio}
-              parsing={parsing}
-              placeholder='e.g. "salary +5k on 1st every month"'
-              descriptions={descriptions}
-            />
-            <ExampleChips examples={RECURRING_EXAMPLES} onPick={setText} />
-            <p className="mt-2 text-xs text-muted-foreground">
-              Tip: use <strong>every month</strong>, <strong>monthly</strong>, <strong>from jan to jun 2026</strong>, or <strong>for 2026</strong>
-            </p>
-          </TabsContent>
-
-          <TabsContent value="bulk">
-            <textarea
-              data-testid="nl-bulk-input"
-              value={bulkText}
-              onChange={(e) => setBulkText(e.target.value)}
-              placeholder={BULK_PLACEHOLDER}
-              rows={5}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <div className="mt-2 flex justify-end">
-              <Button onClick={parseBulk} disabled={parsing || !bulkText.trim()} data-testid="nl-bulk-parse-btn">
-                {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-                Parse all lines
-              </Button>
+        {parsing && (
+          <div
+            data-testid="nl-parsing-animation"
+            className="mt-3 overflow-hidden rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5"
+          >
+            <div className="flex items-center gap-2.5 text-xs font-medium text-primary">
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              <span>Categorizing &amp; extracting transaction details…</span>
             </div>
-          </TabsContent>
-        </Tabs>
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-primary/15">
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+            </div>
+          </div>
+        )}
 
         {draft && (
           <PreviewPanel
@@ -494,7 +412,7 @@ export default function NLInputBar({ onSaved }) {
   );
 }
 
-function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceResult, onAudioResult, parsing, placeholder, descriptions = [], onFocus = () => {}, onBlur = () => {} }) {
+function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceResult, parsing, placeholder, descriptions = [], onFocus = () => {}, onBlur = () => {} }) {
   const [recording, setRecording] = React.useState(false);
   const [supported, setSupported] = React.useState(true);
   const [interim, setInterim] = React.useState("");
@@ -504,19 +422,12 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
   const [suggestionPosition, setSuggestionPosition] = React.useState({ top: 0, left: 0, width: 0 });
   const inputRef = React.useRef(null);
   const suggestionsRef = React.useRef(null);
-  // "backend" = record audio + transcribe offline on the server (works without
-  // Google). "browser" = Web Speech API. Decided from /transcribe/status.
-  const [sttMode, setSttMode] = React.useState("browser");
   const recognitionRef = React.useRef(null);
   const retryRef = React.useRef(0);
   const finalTranscriptRef = React.useRef("");
   const restartingRef = React.useRef(false); // true while auto-restarting after network error
   const manualStopRef = React.useRef(false);  // true when the user tapped stop
   const restartTimerRef = React.useRef(null);
-  // MediaRecorder state for the offline backend path.
-  const mediaRecorderRef = React.useRef(null);
-  const mediaStreamRef = React.useRef(null);
-  const audioChunksRef = React.useRef([]);
 
   // Audio visualizer state
   const [micVolume, setMicVolume] = React.useState(0);
@@ -579,8 +490,6 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
       visualStreamRef.current = null;
     }
   };
-
-  const [whisperAvailable, setWhisperAvailable] = React.useState(false);
 
   // Filter past descriptions. Position with viewport coords only — `fixed` +
   // scrollY was dropping the list far below the bar after any page scroll.
@@ -648,67 +557,30 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
 
   React.useEffect(() => {
     const SpeechRecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const hasRecorder =
-      typeof window.MediaRecorder !== "undefined" &&
-      !!navigator.mediaDevices?.getUserMedia;
-
-    // Prefer browser speech recognition first for real-time live typing.
-    // If browser lacks speech support but backend Whisper is ready, use backend.
-    let cancelled = false;
-    (async () => {
-      let backendReady = false;
-      if (hasRecorder && onAudioResult) {
-        try {
-          const { data } = await api.get("/transcribe/status");
-          backendReady = !!data?.available;
-        } catch {
-          backendReady = false;
-        }
-      }
-      if (cancelled) return;
-
-      setWhisperAvailable(backendReady);
-
-      if (backendReady) {
-        setSttMode("backend");
-        setSupported(true);
-      } else if (SpeechRecognitionClass) {
-        setSttMode("browser");
-        setSupported(true);
-      } else {
-        setSttMode("browser");
-        setSupported(false);
-      }
-    })();
+    setSupported(Boolean(SpeechRecognitionClass));
 
     return () => {
-      cancelled = true;
       manualStopRef.current = true;
       if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current);
       recognitionRef.current?.abort?.();
       recognitionRef.current = null;
-      stopMediaTracks();
       stopAudioAnalysis();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const stopMediaTracks = () => {
-    try {
-      mediaStreamRef.current?.getTracks?.().forEach((t) => t.stop());
-    } catch {
-      /* ignore */
-    }
-    mediaStreamRef.current = null;
-  };
-
   // Chrome/Edge stream mic audio to Google, so transient "network" drops are
   // common. Retry generously and, crucially, keep whatever was already heard.
   const MAX_VOICE_RETRIES = 5;
 
+  // Keep the latest full transcript (final + interim) so stopping early never drops heard words.
+  const latestTranscriptRef = React.useRef("");
+
   /** Send whatever was captured downstream. Returns true if anything was parsed. */
   const flushTranscript = () => {
-    const transcript = finalTranscriptRef.current.trim();
+    const transcript = (latestTranscriptRef.current || finalTranscriptRef.current).trim();
+    finalTranscriptRef.current = "";
+    latestTranscriptRef.current = "";
     if (!transcript) return false;
     onChange(transcript);
     toast.success(`Heard: "${transcript}"`, { duration: 1800 });
@@ -741,7 +613,6 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
       try {
         beginRecognition();
       } catch {
-        // Couldn't relaunch — salvage anything we already heard.
         if (!flushTranscript()) {
           toast.error("Voice input stopped unexpectedly. Please try again.");
         }
@@ -753,146 +624,118 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
   const beginRecognition = () => {
     const SpeechRecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognitionClass) {
-      toast.error("Speech recognition not supported in this browser");
+      toast.error("Speech recognition not supported in this browser. Use Chrome or Edge.");
       return;
     }
     const recognition = new SpeechRecognitionClass();
     recognitionRef.current = recognition;
-    // Continuous mode lets users speak a full voice note with multiple
-    // transactions. maxAlternatives=1 keeps the audio round-trips minimal,
-    // which reduces spurious "network" errors from the cloud recognizer.
-    recognition.continuous = true;
+    // Use continuous=false with single clean capture so browsers finalize reliably
+    // instead of hanging silently on "Listening…" without emitting isFinal.
+    recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = "en-IN"; // English/Indian accent default
+    recognition.lang = "en-IN";
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
       setRecording(true);
-      setInterim(finalTranscriptRef.current); // keep prior words visible on restart
-      // Only announce + reset on a genuine fresh start, not on an auto-restart,
-      // so a mid-note reconnect never wipes what was already captured.
+      setInterim("Listening…");
       if (!restartingRef.current) {
         finalTranscriptRef.current = "";
-        toast.info("Listening (Cloud)… speak your transactions", { duration: 2000 });
+        latestTranscriptRef.current = "";
       }
       restartingRef.current = false;
     };
 
     recognition.onresult = (event) => {
-      retryRef.current = 0; // audio got through — clear the retry budget
+      retryRef.current = 0;
       let finalText = "";
       let interimText = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (let i = 0; i < event.results.length; i++) {
         const res = event.results[i];
-        if (res.isFinal) finalText += res[0].transcript;
-        else interimText += res[0].transcript;
+        const part = res[0]?.transcript || "";
+        if (res.isFinal) finalText += `${part} `;
+        else interimText += `${part} `;
       }
-      if (finalText) {
-        finalTranscriptRef.current = `${finalTranscriptRef.current} ${finalText}`.trim();
+      const combined = `${finalText}${interimText}`.trim();
+      if (finalText.trim()) {
+        finalTranscriptRef.current = finalText.trim();
         onChange(finalTranscriptRef.current);
       }
-      const liveTranscript = `${finalTranscriptRef.current} ${interimText}`.trim();
-      if (liveTranscript) setInterim(liveTranscript);
+      if (combined) {
+        latestTranscriptRef.current = combined;
+        setInterim(combined);
+      }
+    };
+
+    recognition.onnomatch = () => {
+      toast.error("Couldn't understand that — try speaking a little clearer.");
     };
 
     recognition.onerror = (e) => {
       const code = e.error || "unknown";
-      // "aborted" fires on our own stop()/abort() — ignore, onend handles it.
       if (code === "aborted") return;
 
-      // Auto-fallback to local Whisper recording if cloud fails due to connection/network
-      if (code === "network" && whisperAvailable) {
-        stopAudioAnalysis();
-        toast.info("Cloud voice engine offline. Switching to local transcription...");
-        setSttMode("backend");
-        startBackendRecording();
-        return;
-      }
-
-      // Transient cloud drops: retry with a short backoff, preserving the
-      // transcript. Only give up after several attempts.
-      const transient = code === "network" || code === "no-speech";
-      if (transient && !manualStopRef.current && retryRef.current < MAX_VOICE_RETRIES) {
+      // Retry only a single transient network blip; never loop endlessly on no-speech.
+      if (code === "network" && !manualStopRef.current && retryRef.current < 1) {
         retryRef.current += 1;
-        if (code === "network") {
-          toast.info(
-            `Reconnecting to speech service… (${retryRef.current}/${MAX_VOICE_RETRIES})`,
-            { duration: 1500 }
-          );
-        }
         recognitionRef.current = null;
-        scheduleRestart(500 + retryRef.current * 400); // 0.9s, 1.3s, 1.7s, …
+        scheduleRestart(500);
         return;
       }
 
-      // Out of retries or a hard error. Salvage anything we heard before failing.
       const salvaged = code === "network" && flushTranscript();
-
       const messages = {
         "not-allowed": "Microphone permission denied. Allow it in your browser settings.",
-        "service-not-allowed": "Speech service blocked. Try Chrome/Edge on https:// or localhost.",
-        "no-speech": "Didn't catch anything — tap the mic and try again a little louder.",
-        "audio-capture": "No microphone found.",
+        "service-not-allowed": "Speech service blocked. Use Chrome or Edge on localhost or HTTPS.",
+        "no-speech": "Didn't catch any speech — tap the mic and speak clearly.",
+        "audio-capture": "No working microphone was detected.",
         "network": salvaged
-          ? "" // we recovered a partial transcript — don't alarm the user
-          : "Voice input keeps losing the speech service. This browser streams mic audio to Google and needs a stable internet connection — check your network/VPN, or type your entry instead.",
-        "language-not-supported": "Hindi voice isn't available here — type your entry instead.",
+          ? ""
+          : "Browser speech service could not be reached. Check your internet connection or type your entry.",
+        "language-not-supported": "Speech recognition language is not supported in this browser.",
       };
       const msg = code in messages ? messages[code] : `Voice input error (${code})`;
-      if (msg) toast.error(msg, { duration: 5000 });
+      if (msg) toast.error(msg, { duration: 4000 });
       recognitionRef.current = null;
       stopEverything();
     };
 
     recognition.onend = () => {
-      // A pending network-retry restart owns the lifecycle — let it relaunch.
       if (restartingRef.current) return;
-
-      // Otherwise the session is over (user tapped stop, or Chrome ended it
-      // after a silence gap): parse whatever we captured. We deliberately do
-      // NOT auto-restart here — that made the mic feel impossible to stop.
       flushTranscript();
       recognitionRef.current = null;
-      finalTranscriptRef.current = "";
       stopEverything();
     };
 
     try {
+      // Call synchronously inside the user gesture with no competing getUserMedia stream.
       recognition.start();
+      setRecording(true);
+      setInterim("Listening…");
     } catch (err) {
       console.error(err);
-      // start() throws if a prior instance is still winding down; retry once.
-      if (!manualStopRef.current && retryRef.current < MAX_VOICE_RETRIES) {
-        retryRef.current += 1;
-        scheduleRestart(400);
-        return;
-      }
       toast.error("Could not start voice input. Please try again.");
       recognitionRef.current = null;
       stopEverything();
     }
   };
 
-  const toggleBrowserRecording = async () => {
+  const toggleBrowserRecording = () => {
     if (!supported) {
-      toast.error(
-        "Speech recognition not supported here. Use Chrome/Edge on https:// or localhost."
-      );
+      toast.error("Speech recognition is not supported in this browser. Use Chrome or Edge.");
       return;
     }
 
     if (recording) {
-      // User taps stop: parse what we have and don't auto-restart.
       manualStopRef.current = true;
       restartingRef.current = false;
       if (restartTimerRef.current) {
         window.clearTimeout(restartTimerRef.current);
         restartTimerRef.current = null;
       }
-      recognitionRef.current?.stop?.();
-      stopAudioAnalysis();
-      // If recognition already died, stop() won't fire onend — flush directly.
-      if (!recognitionRef.current) {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      } else {
         flushTranscript();
         stopEverything();
       }
@@ -900,133 +743,25 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      toast.error(
-        "You appear to be offline. Browser voice input needs an internet connection — type your entry instead."
-      );
+      toast.error("Browser voice input needs an internet connection. Type your entry instead.");
       return;
-    }
-
-    // Try requesting mic stream pure for real-time visual feedback
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      visualStreamRef.current = stream;
-      startAudioAnalysis(stream);
-    } catch (e) {
-      console.warn("Could not start visual feedback stream", e);
     }
 
     manualStopRef.current = false;
     restartingRef.current = false;
     retryRef.current = 0;
     finalTranscriptRef.current = "";
+    latestTranscriptRef.current = "";
+    // Start synchronously inside click handler — opening getUserMedia first locks
+    // the mic on Windows/Chromium and breaks the browser's user-gesture requirement.
     beginRecognition();
   };
 
-  // --- Offline backend path: record audio, upload, transcribe on the server ---
-
-  const startBackendRecording = async () => {
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (err) {
-      const denied = err?.name === "NotAllowedError" || err?.name === "SecurityError";
-      toast.error(
-        denied
-          ? "Microphone permission denied. Allow it in your browser settings."
-          : "No microphone found."
-      );
-      stopAudioAnalysis();
-      return;
-    }
-    mediaStreamRef.current = stream;
-    audioChunksRef.current = [];
-
-    // Start volume visualizer
-    startAudioAnalysis(stream);
-
-    // Pick a mime type the browser actually supports (Safari lacks webm).
-    const preferred = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/ogg;codecs=opus",
-      "audio/mp4",
-    ];
-    const mimeType = preferred.find((t) => window.MediaRecorder.isTypeSupported?.(t)) || "";
-    let recorder;
-    try {
-      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-    } catch {
-      recorder = new MediaRecorder(stream);
-    }
-    mediaRecorderRef.current = recorder;
-
-    recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-    };
-
-    recorder.onstop = () => {
-      stopAudioAnalysis();
-      stopMediaTracks();
-      setRecording(false);
-      setInterim("");
-      const chunks = audioChunksRef.current;
-      audioChunksRef.current = [];
-      mediaRecorderRef.current = null;
-      if (!chunks.length) {
-        toast.error("Didn't catch any audio — tap the mic and try again.");
-        return;
-      }
-      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      if (blob.size < 300) {
-        toast.error("Audio recording was too short. Speak a little longer and try again.");
-        return;
-      }
-      onAudioResult?.(blob);
-    };
-
-    recorder.onerror = () => {
-      toast.error("Recording error. Please try again.");
-      stopAudioAnalysis();
-      stopMediaTracks();
-      setRecording(false);
-      setInterim("");
-      mediaRecorderRef.current = null;
-    };
-
-    recorder.start(250);
-    setRecording(true);
-    setInterim("Listening (Offline Voice)…");
-    toast.info("Recording (Offline Voice)… tap the mic again when done", { duration: 2500 });
-  };
-
-  const toggleBackendRecording = () => {
-    if (recording) {
-      try {
-        mediaRecorderRef.current?.stop?.();
-      } catch {
-        stopAudioAnalysis();
-        stopMediaTracks();
-        setRecording(false);
-      }
-      return;
-    }
-    startBackendRecording();
-  };
-
   const toggleRecording = () => {
-    if (recording) {
-      if (mediaRecorderRef.current?.state === "recording") {
-        toggleBackendRecording();
-      } else {
-        toggleBrowserRecording();
-      }
-      return;
-    }
-    sttMode === "backend" ? toggleBackendRecording() : toggleBrowserRecording();
+    toggleBrowserRecording();
   };
 
-  const isBackend = sttMode === "backend";
-  const recordingPlaceholder = isBackend ? "Recording… tap mic to stop" : "Listening…";
+  const recordingPlaceholder = "Listening…";
 
   return (
    <>
@@ -1130,14 +865,12 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
               aria-pressed={recording}
               aria-label={recording ? "Stop voice input" : "Start voice input"}
               className={cn(
-                "absolute right-1 top-1/2 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-75",
-                recording ? "bg-destructive text-destructive-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                "absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full transition-colors duration-150",
+                recording
+                  ? "animate-pulse bg-destructive text-destructive-foreground shadow-[0_0_12px_hsl(var(--destructive)/0.5)]"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
-              style={{
-                transform: `translateY(-50%) scale(${recording ? 1 + (micVolume / 280) : 1})`,
-                boxShadow: recording ? `0 0 ${8 + (micVolume / 3)}px hsl(var(--destructive) / ${0.5 + (micVolume / 100)})` : undefined
-              }}
-              title={recording ? "Tap to stop" : isBackend ? "Tap to speak (offline voice)" : "Tap to speak"}
+              title={recording ? "Tap to stop" : "Tap to speak using browser microphone"}
             >
               <Mic className="h-4 w-4" />
             </button>
@@ -1148,10 +881,19 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
           onClick={() => onParse()}
           disabled={parsing || !value.trim()}
           size="lg"
-          className="h-10 shrink-0 rounded-full px-4 text-sm sm:px-5"
+          className="h-10 shrink-0 rounded-full px-4 text-sm sm:px-5 active:scale-[0.98] transition-all duration-200"
         >
-          {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-          <span>Parse</span>
+          {parsing ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Categorizing…</span>
+            </>
+          ) : (
+            <>
+              <Wand2 className="h-4 w-4" />
+              <span>Parse</span>
+            </>
+          )}
         </Button>
       </div>
     </div>
@@ -1159,14 +901,12 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
       <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
         {recording ? (
           <span className="font-medium text-destructive">
-            ● {isBackend ? "Recording — tap the mic again to stop" : "Listening — tap the mic to stop"}
+            ● Listening — tap the mic to stop
           </span>
         ) : (
           <>
             <Mic className="h-3 w-3" />
-            {isBackend
-              ? "Offline voice ready — speak Hindi or English, then tap the mic to stop"
-              : "Browser voice (needs internet) — speak, then tap the mic to stop"}
+            Uses your browser microphone — tap the mic, speak, then tap again to stop
           </>
         )}
       </p>

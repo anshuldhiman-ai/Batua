@@ -14,8 +14,6 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-import local_llm
-
 # Imported lazily — see the note in ml_analytics.py.
 pd = None
 
@@ -387,14 +385,11 @@ class FinanceQA:
                 if result:
                     result["question"] = question
                     if mode == "rules":
-                        # Exact template answer, lightly varied — no LLM.
                         result["answer"] = self._vary_template(result["answer"])
                         result["source"] = "rules"
                     else:
-                        # Reword the verified answer with the local LLM so
-                        # replies sound natural. Numbers are preserved.
                         result["answer"] = self._naturalise(question, result["answer"])
-                        result["source"] = "local_llm" if local_llm.is_enabled() else "rules"
+                        result["source"] = "rules"
                     return result
 
             # Nothing matched. If it isn't even a finance question, refuse
@@ -483,37 +478,8 @@ class FinanceQA:
         return any(frag in q for frag in _CATEGORY_FRAGMENTS)
 
     def _answer_with_llm(self, question: str, index: dict, specific_month: str = None) -> dict | None:
-        """Pure-LLM mode: let the local model answer from a compact digest of
-        the user's data. Returns None when the model is unreachable or gives
-        nothing usable, so the caller can fall back to the pattern pipeline.
-        """
-        if not local_llm.is_enabled():
-            return None
-        
-        # If specific_month not provided, extract it from the question
-        if specific_month is None:
-            q = self._normalise(question)
-            _, specific_month = self._extract_specific_month(q)
-        
-        if specific_month:
-            # Create a filtered digest for the specific month
-            digest = self._context_summary(index, specific_month)
-        else:
-            # Use the full digest
-            digest = self._context_summary(index)
-        
-        prompt = f"DATA:\n{digest}\n\nQUESTION: {question}"
-        reply = local_llm.chat(_LLM_ANSWER_SYSTEM, prompt, temperature=0.4)
-        if not reply:
-            return None
-        cleaned = self._clean_llm_text(reply)
-        if not cleaned:
-            return None
-        return {
-            "answer": cleaned,
-            "type": "llm_answer",
-            "source": f"local_llm:{local_llm.model_name()}",
-        }
+        """Local LLM answers are disabled; callers use deterministic rules."""
+        return None
 
     def _context_summary(self, index: dict, specific_month: str = None) -> str:
         """Compact plain-text digest of the user's finances for the LLM.
@@ -602,26 +568,7 @@ class FinanceQA:
         return "\n".join(lines)
 
     def _naturalise(self, question: str, verified_answer: str) -> str:
-        """Reword a verified answer via the local LLM for a natural, varied reply.
-
-        The computed numbers live in ``verified_answer``; the LLM may only
-        rephrase them. Falls back to a lightly-varied version of the template
-        (so it still doesn't read identically every time) when the local LLM
-        isn't available.
-        """
-        if local_llm.is_enabled():
-            prompt = (
-                f"User asked: \"{question}\"\n"
-                f"VERIFIED ANSWER (reword this, keep all numbers exactly): "
-                f"{verified_answer}"
-            )
-            reworded = local_llm.chat(_LLM_SYSTEM, prompt, temperature=0.85)
-            if reworded:
-                cleaned = self._clean_llm_text(reworded)
-                # Guard: the LLM must not have dropped/changed the figures. If
-                # any ₹ amount from the source is missing, distrust it.
-                if cleaned and self._numbers_preserved(verified_answer, cleaned):
-                    return cleaned
+        """Return a lightly varied version of the verified rule-based answer."""
         return self._vary_template(verified_answer)
 
     @staticmethod
