@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
@@ -20,10 +21,12 @@ import {
   LogOut,
   Search,
   LayoutGrid,
+  ArrowLeft,
   ArrowRight,
+  AlertCircle,
 } from "lucide-react";
 
-import { api, formatINR, formatDate } from "@/lib/utils-finance";
+import { api, formatINR, formatDate, categoryColor } from "@/lib/utils-finance";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 // Lazy-load Tour & its steps so initial dashboard paint is not blocked by tour bundle
@@ -49,8 +52,19 @@ import { useScrollDirection } from "@/hooks/useScrollDirection";
  * module-level store so every Layout instance — and the tests — agree.
  */
 type SearchListener = (value: string) => void;
+type OpenListener = (open: boolean) => void;
+export interface HighlightTxnTarget {
+  id: string;
+  date?: string;
+  description?: string;
+}
+
 const searchListeners = new Set<SearchListener>();
+const searchOpenListeners = new Set<OpenListener>();
+const overlayClearListeners = new Set<() => void>();
 let sharedSearchValue = "";
+let sharedSearchOpen = false;
+let pendingHighlightTxn: HighlightTxnTarget | null = null;
 
 export function getNavSearch(): string {
   return sharedSearchValue;
@@ -59,6 +73,40 @@ export function getNavSearch(): string {
 export function setNavSearch(value: string): void {
   sharedSearchValue = value;
   searchListeners.forEach((listener) => listener(value));
+}
+
+export function isNavSearchOpen(): boolean {
+  return sharedSearchOpen;
+}
+
+export function openNavSearch(): void {
+  if (sharedSearchOpen) return;
+  sharedSearchOpen = true;
+  searchOpenListeners.forEach((listener) => listener(true));
+}
+
+export function closeNavSearch(): void {
+  if (!sharedSearchOpen) return;
+  sharedSearchOpen = false;
+  searchOpenListeners.forEach((listener) => listener(false));
+}
+
+export function clearAllNavSearch(): void {
+  setNavSearch("");
+  overlayClearListeners.forEach((listener) => listener());
+}
+
+export function requestTransactionHighlight(txn: HighlightTxnTarget): void {
+  pendingHighlightTxn = txn;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("transaction:highlight", { detail: txn }));
+  }
+}
+
+export function consumeTransactionHighlight(): HighlightTxnTarget | null {
+  const target = pendingHighlightTxn;
+  pendingHighlightTxn = null;
+  return target;
 }
 
 export function useNavSearch(): [string, (value: string) => void] {
@@ -73,6 +121,18 @@ export function useNavSearch(): [string, (value: string) => void] {
   return [value, setNavSearch];
 }
 
+export function useNavSearchOpen(): boolean {
+  const [open, setOpen] = useState(sharedSearchOpen);
+  useEffect(() => {
+    const listener: OpenListener = setOpen;
+    searchOpenListeners.add(listener);
+    return () => {
+      searchOpenListeners.delete(listener);
+    };
+  }, []);
+  return open;
+}
+
 /** Routes that show the navbar search box — Dashboard and Transactions only. */
 const SEARCH_ROUTES = ["/dashboard", "/transactions"] as const;
 
@@ -80,10 +140,39 @@ function routeHasSearch(pathname: string): boolean {
   return SEARCH_ROUTES.some((r) => pathname.startsWith(r));
 }
 
+/** Shared deceleration curve matching the visual system. */
+const SEARCH_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+interface SearchTxnItem {
+  id: string;
+  description: string;
+  amount: number | string;
+  date: string;
+  category?: string;
+  payment_method?: string;
+  quantity?: number;
+  price?: number;
+  price_text?: string;
+  notes?: string;
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable ||
+    target.contentEditable === "true" ||
+    Boolean(target.closest("[contenteditable='true']"))
+  );
+}
+
 /**
- * Scoped navbar search — rendered on Dashboard and Transactions.
- * On Dashboard: provides live matching transactions in a dropdown below the search.
- * On Transactions: drives the transactions ledger table filter without redirecting.
+ * Refined resting navbar search trigger — rendered on Dashboard and Transactions.
+ * Clicking, focusing, or typing opens the single shared ExpandedSearchOverlay
+ * (larger, slightly lower) so desktop and mobile never fire duplicate requests.
  */
 function NavSearchBar({
   className,
@@ -92,45 +181,304 @@ function NavSearchBar({
   className?: string;
   placeholder?: string;
 }) {
-  const [value, setValue] = useNavSearch();
-  const debounced = useDebounce(value, 200);
+  const [value] = useNavSearch();
+  const isExpanded = useNavSearchOpen();
+  const reduce = useReducedMotion();
+  const inputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleOpen = () => {
+    openNavSearch();
+    inputRef.current?.blur();
+  };
+
+  return (
+    <motion.div
+      role="search"
+      aria-label="Search transactions"
+      animate={
+        isExpanded
+          ? reduce
+            ? { opacity: 0.2 }
+            : { opacity: 0.16, scale: 0.97, y: 4 }
+          : { opacity: 1, scale: 1, y: 0 }
+      }
+      transition={{ duration: reduce ? 0.15 : 0.3, ease: SEARCH_EASE }}
+      className={cn("relative w-full", className)}
+    >
+      <div
+        onClick={handleOpen}
+        className={cn(
+          "group relative flex w-full cursor-text items-center rounded-full border border-border/50 bg-muted/40",
+          "shadow-[inset_0_1px_0_0_hsl(var(--foreground)/0.04)]",
+          "transition-[background-color,border-color,box-shadow] duration-200 ease-decel",
+          "hover:border-border/80 hover:bg-muted/65 hover:shadow-[0_4px_18px_-8px_hsl(var(--primary)/0.22),inset_0_1px_0_0_hsl(var(--foreground)/0.05)]"
+        )}
+      >
+        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/75 transition-colors duration-200 group-hover:text-primary" />
+        <input
+          ref={inputRef}
+          type="search"
+          data-testid="nav-search"
+          aria-label={placeholder}
+          aria-expanded={isExpanded}
+          aria-controls="expanded-nav-search"
+          value={value}
+          onChange={(e) => {
+            setNavSearch(e.target.value);
+            openNavSearch();
+          }}
+          onFocus={handleOpen}
+          placeholder={placeholder}
+          className={cn(
+            "h-10 w-full cursor-text appearance-none overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-transparent pl-10 text-sm font-medium text-foreground",
+            value ? "pr-10" : "pr-4",
+            "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-ms-clear]:hidden",
+            "placeholder:font-normal placeholder:text-muted-foreground/70",
+            "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          )}
+        />
+        {value ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              clearAllNavSearch();
+            }}
+            aria-label="Clear search"
+            className="absolute right-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground active:scale-[0.96]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+      </div>
+    </motion.div>
+  );
+}
+
+/**
+ * Memoized row using pure CSS :hover so moving the pointer across results
+ * triggers zero React re-renders and stays locked at 60fps.
+ */
+const SearchResultRow = React.memo(function SearchResultRow({
+  txn,
+  isKeyboardActive,
+  onSelect,
+}: {
+  txn: SearchTxnItem;
+  isKeyboardActive: boolean;
+  onSelect: (txn: SearchTxnItem) => void;
+}) {
+  const isIncome = Number(txn.amount) > 0;
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={isKeyboardActive}
+      onClick={() => onSelect(txn)}
+      className={cn(
+        "flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl px-4 py-3 text-left",
+        "transition-colors duration-150 ease-decel",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isKeyboardActive ? "bg-accent/70" : "hover:bg-accent/50"
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-foreground">
+          {txn.description}
+        </p>
+        <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="shrink-0">{formatDate(txn.date)}</span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: categoryColor(txn.category || "Other") }}
+              aria-hidden="true"
+            />
+            <span className="truncate">{txn.category || "General"}</span>
+          </span>
+          {txn.payment_method ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0 text-xs text-muted-foreground/90">
+                {txn.payment_method}
+              </span>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <span
+        className={cn(
+          "kpi-number shrink-0 font-mono text-sm font-semibold tabular-nums",
+          isIncome
+            ? "text-emerald-600 dark:text-emerald-400"
+            : "text-rose-600 dark:text-rose-400"
+        )}
+      >
+        {isIncome ? "+" : "−"}
+        {formatINR(Math.abs(Number(txn.amount) || 0))}
+      </span>
+    </button>
+  );
+});
+
+/**
+ * Single shared expanded search overlay anchored just below the top navbar.
+ * Supports direct type-anywhere capture on Dashboard and Transactions, loads
+ * matching transactions right inside the card, and shows a short summary on
+ * selection with a "View in transactions" jump-and-glow action.
+ */
+function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
+  const isOpen = useNavSearchOpen();
+  const [overlayQuery, setOverlayQuery] = useState("");
+  const [selectedTxn, setSelectedTxn] = useState<SearchTxnItem | null>(null);
+  const debounced = useDebounce(overlayQuery, 180);
   const location = useLocation();
   const navigate = useNavigate();
-  const [isFocused, setIsFocused] = useState(false);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const isMac = typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+  const reduce = useReducedMotion();
 
-  const isDashboard = location.pathname.startsWith("/dashboard");
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const isOpenRef = React.useRef(isOpen);
+  const queryRef = React.useRef(overlayQuery);
+  isOpenRef.current = isOpen;
+  queryRef.current = overlayQuery;
 
-  // Fetch live matching transactions ONLY on the dashboard page
-  const [searchResults, setSearchResults] = useState<{ items: any[]; total: number }>({
+  const isSearchPage = routeHasSearch(location.pathname);
+  const isTransactions = location.pathname.startsWith("/transactions");
+
+  const [searchResults, setSearchResults] = useState<{ items: SearchTxnItem[]; total: number }>({
     items: [],
     total: 0,
   });
   const [isSearchLoading, setIsSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  // Keyboard-only active index (-1 when using pointer so mouseover causes zero re-renders).
+  const [keyboardIndex, setKeyboardIndex] = useState(-1);
 
+  const closeOverlay = React.useCallback(() => {
+    isOpenRef.current = false;
+    setSelectedTxn(null);
+    setKeyboardIndex(-1);
+    closeNavSearch();
+  }, []);
+
+  // Keep overlay query synchronized when the main search bar is cleared externally.
   useEffect(() => {
-    if (!isDashboard || !debounced.trim()) {
+    const onClear = () => {
+      queryRef.current = "";
+      setOverlayQuery("");
+      setSelectedTxn(null);
       setSearchResults({ items: [], total: 0 });
+      setSearchError(null);
+      setKeyboardIndex(-1);
+    };
+    overlayClearListeners.add(onClear);
+    return () => {
+      overlayClearListeners.delete(onClear);
+    };
+  }, []);
+
+  // Focus the expanded input cleanly on open, keeping the caret at the end.
+  useEffect(() => {
+    if (!isOpen) {
+      setSelectedTxn(null);
+      setKeyboardIndex(-1);
+      setSearchError(null);
       setIsSearchLoading(false);
       return;
     }
+    const focusInput = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      try {
+        el.setSelectionRange(len, len);
+      } catch {
+        // search inputs may ignore selection range in some browsers
+      }
+    };
+    const raf = window.requestAnimationFrame(focusInput);
+    return () => window.cancelAnimationFrame(raf);
+  }, [isOpen]);
+
+  // Direct type-anywhere listener on Dashboard and Transactions.
+  useEffect(() => {
+    if (!isSearchPage || splashVisible) return;
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape" && isOpenRef.current) {
+        e.preventDefault();
+        closeOverlay();
+        return;
+      }
+      // Keep '?' for the User Guide and Space for scrolling / button presses.
+      if (e.key.length !== 1 || e.key === " " || e.key === "?") return;
+      if (isEditableElement(e.target)) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+
+      e.preventDefault();
+      if (e.key === "/") {
+        if (!isOpenRef.current) {
+          isOpenRef.current = true;
+          queryRef.current = "";
+          setOverlayQuery("");
+          setSelectedTxn(null);
+          openNavSearch();
+        }
+        return;
+      }
+
+      if (!isOpenRef.current) {
+        // Fresh direct-type session: open immediately and seed with the first key.
+        isOpenRef.current = true;
+        queryRef.current = e.key;
+        setOverlayQuery(e.key);
+        setSelectedTxn(null);
+        openNavSearch();
+      } else {
+        // Rapid keys typed before the expanded input finishes focusing append in order.
+        const next = queryRef.current + e.key;
+        queryRef.current = next;
+        setOverlayQuery(next);
+        setSelectedTxn(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [isSearchPage, splashVisible, closeOverlay]);
+
+  // Fetch live matching transactions right inside the overlay on both Dashboard and Transactions.
+  useEffect(() => {
+    const q = debounced.trim();
+    if (!isOpen || !isSearchPage || !q) {
+      setSearchResults({ items: [], total: 0 });
+      setIsSearchLoading(false);
+      setSearchError(null);
+      setKeyboardIndex(-1);
+      return;
+    }
+
     let cancelled = false;
     setIsSearchLoading(true);
+    setSearchError(null);
     api
       .get("/transactions", {
-        params: { search: debounced.trim(), page_size: 6 },
+        params: { search: q, page_size: 8 },
       })
       .then((res) => {
         if (cancelled) return;
         const list = res.data?.items || (Array.isArray(res.data) ? res.data : []);
         const tot = res.data?.total ?? list.length;
         setSearchResults({ items: list, total: tot });
+        setKeyboardIndex(-1);
       })
-      .catch((err) => {
+      .catch(() => {
         if (cancelled) return;
-        console.error("Dashboard live search failed", err);
         setSearchResults({ items: [], total: 0 });
+        setSearchError("Search failed. Check your connection and try again.");
       })
       .finally(() => {
         if (!cancelled) {
@@ -141,220 +489,382 @@ function NavSearchBar({
     return () => {
       cancelled = true;
     };
-  }, [debounced, isDashboard]);
+  }, [debounced, isOpen, isSearchPage]);
 
-  // Close dropdown on click outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsFocused(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+  const handleOpenSummary = React.useCallback((txn: SearchTxnItem) => {
+    setSelectedTxn(txn);
   }, []);
 
-  // Close on Escape key
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      setIsFocused(false);
-      (e.target as HTMLElement).blur();
+  const handleViewInTransactions = React.useCallback(
+    (txn: SearchTxnItem) => {
+      // Clear both search bars so the ledger displays the row in context with its glow highlight.
+      queryRef.current = "";
+      setOverlayQuery("");
+      setNavSearch("");
+      setSelectedTxn(null);
+      setKeyboardIndex(-1);
+      isOpenRef.current = false;
+      closeNavSearch();
+      requestTransactionHighlight({
+        id: txn.id,
+        date: txn.date,
+        description: txn.description,
+      });
+      if (!isTransactions) {
+        navigate("/transactions");
+      }
+    },
+    [isTransactions, navigate]
+  );
+
+  const handleQueryChange = (next: string) => {
+    queryRef.current = next;
+    setOverlayQuery(next);
+    setSelectedTxn(null);
+    setKeyboardIndex(-1);
+    if (!next.trim() && getNavSearch()) {
+      setNavSearch("");
     }
   };
 
-  const onClear = () => {
-    setValue("");
-    setIsFocused(false);
+  const clearOverlaySearch = () => {
+    queryRef.current = "";
+    setOverlayQuery("");
+    setSelectedTxn(null);
+    setSearchResults({ items: [], total: 0 });
+    setSearchError(null);
+    setKeyboardIndex(-1);
+    if (getNavSearch()) {
+      setNavSearch("");
+    }
+    inputRef.current?.focus();
   };
 
-  const showDropdown = isDashboard && isFocused && debounced.trim().length > 0;
+  const viewAllResults = () => {
+    const q = overlayQuery.trim();
+    if (!q) {
+      closeOverlay();
+      return;
+    }
+    setNavSearch(q);
+    closeOverlay();
+    if (!isTransactions) {
+      navigate("/transactions");
+    }
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const items = searchResults.items;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (selectedTxn) {
+        setSelectedTxn(null);
+      } else {
+        closeOverlay();
+      }
+      return;
+    }
+    if (selectedTxn) return;
+    if (items.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setKeyboardIndex((prev) => (prev + 1) % items.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setKeyboardIndex((prev) => (prev <= 0 ? items.length - 1 : prev - 1));
+        return;
+      }
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (keyboardIndex >= 0 && items[keyboardIndex]) {
+        handleOpenSummary(items[keyboardIndex]);
+      } else {
+        viewAllResults();
+      }
+    }
+  };
+
+  const trimmedQuery = overlayQuery.trim();
+  const showBody = Boolean(selectedTxn) || trimmedQuery.length > 0 || isSearchLoading || Boolean(searchError);
   const items = searchResults.items;
   const total = searchResults.total;
 
-  return (
-    <div
-      ref={containerRef}
-      role="search"
-      aria-label="Search transactions"
-      className={cn("relative w-full", className)}
-    >
-      <div
-        className={cn(
-          "group relative flex items-center w-full rounded-xl border transition-all duration-300",
-          "bg-background/80 hover:bg-background/95",
-          "border-border/70 hover:border-border",
-          isFocused
-            ? "border-primary/60 shadow-[0_0_20px_-3px_hsl(var(--primary)/0.25)] ring-2 ring-primary/20 bg-background"
-            : "shadow-xs"
-        )}
-      >
-        <Search
-          className={cn(
-            "pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200",
-            isFocused ? "text-primary" : "text-muted-foreground/70 group-hover:text-muted-foreground"
-          )}
-        />
-        <input
-          type="search"
-          data-testid="nav-search"
-          aria-label={placeholder}
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            if (!isFocused) setIsFocused(true);
-          }}
-          onFocus={() => setIsFocused(true)}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          className={cn(
-            "h-10 w-full rounded-xl bg-transparent pl-10 pr-20 text-sm font-medium text-foreground",
-            "placeholder:text-muted-foreground/60 placeholder:font-normal",
-            "focus:outline-none"
-          )}
-        />
-        <div className="absolute right-2.5 flex items-center gap-1.5">
-          {value ? (
-            <button
-              type="button"
-              onClick={onClear}
-              aria-label="Clear search"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("command-palette:open"))}
-            title={`Open Command Palette (${isMac ? "⌘" : "Ctrl"}+K)`}
-            className="hidden sm:flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-          >
-            <span>{isMac ? "⌘" : "Ctrl"}</span>
-            <span>K</span>
-          </button>
-        </div>
-      </div>
+  const selectedIsIncome = selectedTxn ? Number(selectedTxn.amount) > 0 : false;
+  const selectedQty = selectedTxn ? Math.max(1, Number(selectedTxn.quantity) || 1) : 1;
+  const selectedUnitPrice =
+    selectedTxn && selectedTxn.price && selectedTxn.price > 0
+      ? selectedTxn.price
+      : selectedTxn
+        ? Math.abs(Number(selectedTxn.amount) || 0) / selectedQty
+        : 0;
+  const selectedPriceText = selectedTxn?.price_text
+    ? /^(₹|rs\.?|inr)/i.test(selectedTxn.price_text.trim())
+      ? selectedTxn.price_text.trim()
+      : `₹${selectedTxn.price_text.trim()}`
+    : null;
 
-      {/* Floating transaction dropdown ONLY on Dashboard */}
-      <AnimatePresence>
-        {showDropdown && (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && isSearchPage && (
+        <div
+          id="expanded-nav-search"
+          role="search"
+          aria-label="Expanded transaction search"
+          className="fixed inset-0 z-50 flex flex-col items-center px-4 pt-20 sm:px-6"
+        >
+          {/* Single compositor blur pass — no nested blur inside the card for steady 60fps hover */}
           <motion.div
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute left-0 right-0 top-full mt-2 z-50 overflow-hidden rounded-2xl border border-border/70 bg-card/95 shadow-2xl backdrop-blur-2xl"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduce ? 0.15 : 0.25, ease: SEARCH_EASE }}
+            onClick={closeOverlay}
+            aria-hidden="true"
+            className="fixed inset-0 bg-background/65 backdrop-blur-sm will-change-[opacity]"
+          />
+
+          {/* Solid elevated card (no nested backdrop-blur) so row hovers stay crisp at 60fps */}
+          <motion.div
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: -18, scale: 0.96 }}
+            animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.97 }}
+            transition={{ duration: reduce ? 0.15 : 0.32, ease: SEARCH_EASE }}
+            className="relative z-10 w-full max-w-2xl overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl will-change-transform"
           >
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-border/40 bg-muted/20 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-              <span className="flex items-center gap-1.5">
-                <ReceiptText className="h-3.5 w-3.5 text-primary" />
-                Matching Transactions {total > 0 && `(${total})`}
-              </span>
-              <span className="text-[10px] text-muted-foreground/60 lowercase">
-                live search
-              </span>
+            {/* Clean elevated search input row — no Ctrl+K or Esc chrome */}
+            <div className="flex items-center gap-3 px-4 py-3">
+              <Search className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+
+              <input
+                ref={inputRef}
+                type="search"
+                data-testid="nav-search-expanded"
+                aria-label="Search transactions…"
+                value={overlayQuery}
+                onChange={(e) => handleQueryChange(e.target.value)}
+                onKeyDown={handleInputKeyDown}
+                placeholder="Search transactions by merchant, category, or method…"
+                className={cn(
+                  "h-10 min-w-0 flex-1 appearance-none bg-transparent text-base font-medium text-foreground",
+                  "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-ms-clear]:hidden",
+                  "placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-none"
+                )}
+              />
+
+              {overlayQuery ? (
+                <button
+                  type="button"
+                  onClick={clearOverlaySearch}
+                  aria-label="Clear search"
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
             </div>
 
-            {/* Content */}
-            {isSearchLoading ? (
-              <div className="p-3 space-y-2">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="flex items-center justify-between p-2.5 rounded-xl bg-muted/30 animate-pulse">
-                    <div className="space-y-1.5 flex-1">
-                      <div className="h-3.5 w-36 bg-muted/60 rounded" />
-                      <div className="h-2.5 w-24 bg-muted/40 rounded" />
-                    </div>
-                    <div className="h-4 w-16 bg-muted/60 rounded" />
-                  </div>
-                ))}
-              </div>
-            ) : items.length > 0 ? (
-              <div className="p-1.5 max-h-[340px] overflow-y-auto divide-y divide-border/20">
-                {items.map((txn: any) => {
-                  const isIncome = Number(txn.amount) > 0;
-                  return (
-                    <div
-                      key={txn.id}
-                      onClick={() => {
-                        setIsFocused(false);
-                        navigate(`/transactions?search=${encodeURIComponent(txn.description)}`);
-                      }}
-                      className="group flex items-center justify-between p-2.5 rounded-xl transition-all duration-150 hover:bg-accent/60 cursor-pointer"
+            {/* Body: either live results list or selected transaction summary */}
+            <AnimatePresence mode="wait" initial={false}>
+              {showBody && selectedTxn ? (
+                <motion.div
+                  key={`summary-${selectedTxn.id}`}
+                  data-testid="search-txn-summary"
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, x: 16 }}
+                  animate={reduce ? { opacity: 1 } : { opacity: 1, x: 0 }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, x: -12 }}
+                  transition={{ duration: reduce ? 0.12 : 0.22, ease: SEARCH_EASE }}
+                  className="p-4 pt-2"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTxn(null)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <div className="flex items-center gap-3 min-w-0 pr-3">
-                        <div
-                          className={cn(
-                            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold",
-                            isIncome
-                              ? "bg-emerald-500/15 text-emerald-500 ring-1 ring-emerald-500/20"
-                              : "bg-rose-500/15 text-rose-500 ring-1 ring-rose-500/20"
-                          )}
-                        >
-                          {isIncome ? "+" : "-"}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate group-hover:text-primary transition-colors">
-                            {txn.description}
-                          </p>
-                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <span>{formatDate(txn.date)}</span>
-                            <span>•</span>
-                            <span className="truncate">{txn.category || "General"}</span>
-                            {txn.payment_method && (
-                              <>
-                                <span>•</span>
-                                <span className="rounded bg-muted/60 px-1.5 py-0.2 text-[10px] font-mono">
-                                  {txn.payment_method}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <span
-                          className={cn(
-                            "font-mono text-sm font-semibold",
-                            isIncome ? "text-emerald-500" : "text-rose-500"
-                          )}
-                        >
-                          {isIncome ? "+" : ""}{formatINR(txn.amount)}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-6 text-center text-sm text-muted-foreground">
-                <p className="font-medium text-foreground/80">No matching transactions</p>
-                <p className="mt-1 text-xs text-muted-foreground/60">
-                  No records found matching &ldquo;{debounced}&rdquo;
-                </p>
-              </div>
-            )}
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Back to results</span>
+                    </button>
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                        selectedIsIncome
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                      )}
+                    >
+                      {selectedIsIncome ? "Income" : "Expense"}
+                    </span>
+                  </div>
 
-            {/* Footer */}
-            <div className="flex items-center justify-between px-4 py-2 border-t border-border/40 bg-muted/30 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFocused(false);
-                  navigate(`/transactions?search=${encodeURIComponent(debounced.trim())}`);
-                }}
-                className="font-medium text-primary hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                View all in Transactions <ArrowRight className="h-3 w-3" />
-              </button>
-              <span className="text-[10px] text-muted-foreground/60">
-                Press <kbd className="px-1 py-0.5 rounded border border-border/60 bg-muted/50 font-mono">Esc</kbd> to close
-              </span>
-            </div>
+                  <div className="flex flex-wrap items-start justify-between gap-4 pb-4">
+                    <h3 className="min-w-0 flex-1 text-lg font-semibold leading-snug text-foreground [text-wrap:balance]">
+                      {selectedTxn.description}
+                    </h3>
+                    <span
+                      className={cn(
+                        "kpi-number shrink-0 font-mono text-2xl font-semibold tabular-nums",
+                        selectedIsIncome
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-rose-600 dark:text-rose-400"
+                      )}
+                    >
+                      {selectedIsIncome ? "+" : "−"}
+                      {formatINR(Math.abs(Number(selectedTxn.amount) || 0))}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/35 p-4 text-sm sm:grid-cols-3">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Date</p>
+                      <p className="mt-1 font-medium text-foreground">{formatDate(selectedTxn.date)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Category</p>
+                      <p className="mt-1 inline-flex items-center gap-1.5 font-medium text-foreground">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: categoryColor(selectedTxn.category || "Other") }}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{selectedTxn.category || "General"}</span>
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Payment method</p>
+                      <p className="mt-1 font-medium text-foreground">
+                        {selectedTxn.payment_method || "Not specified"}
+                      </p>
+                    </div>
+                    {(selectedQty > 1 || selectedPriceText) && (
+                      <div className="col-span-2 sm:col-span-3">
+                        <p className="text-xs text-muted-foreground">Breakdown</p>
+                        <p className="mt-1 font-mono text-sm font-medium text-foreground tabular-nums">
+                          {selectedPriceText
+                            ? selectedPriceText
+                            : `${selectedQty} × ${formatINR(selectedUnitPrice)}`}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedTxn.notes?.trim() ? (
+                    <div className="mt-3 rounded-xl bg-muted/25 px-4 py-3">
+                      <p className="text-xs text-muted-foreground">Notes</p>
+                      <p className="mt-1 text-sm text-foreground [text-wrap:pretty]">
+                        {selectedTxn.notes}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-4 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTxn(null)}
+                      className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="search-view-in-transactions"
+                      onClick={() => handleViewInTransactions(selectedTxn)}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity duration-150 hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>View in transactions</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </motion.div>
+              ) : showBody ? (
+                <motion.div
+                  key="results-list"
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: reduce ? 0.12 : 0.2, ease: SEARCH_EASE }}
+                  className="px-2 pb-2"
+                >
+                  {/* Clean subtle subheader */}
+                  <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2 text-xs font-medium text-muted-foreground">
+                    <span>
+                      {total > 0
+                        ? `${total} matching transaction${total === 1 ? "" : "s"}`
+                        : "Matching transactions"}
+                    </span>
+                  </div>
+
+                  {/* Body */}
+                  {isSearchLoading ? (
+                    <div className="mt-2 space-y-1" aria-label="Loading search results">
+                      {[1, 2, 3].map((i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between rounded-xl px-4 py-3 animate-pulse"
+                        >
+                          <div className="space-y-2">
+                            <div className="h-3.5 w-44 rounded bg-muted" />
+                            <div className="h-2.5 w-28 rounded bg-muted/70" />
+                          </div>
+                          <div className="h-4 w-16 rounded bg-muted" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : searchError ? (
+                    <div className="mt-2 flex items-center gap-3 rounded-xl bg-destructive/10 p-4 text-sm text-destructive">
+                      <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <p className="[text-wrap:pretty]">{searchError}</p>
+                    </div>
+                  ) : items.length > 0 ? (
+                    <div
+                      role="listbox"
+                      aria-label="Matching transactions"
+                      onMouseMove={() => {
+                        if (keyboardIndex !== -1) setKeyboardIndex(-1);
+                      }}
+                      className="mt-1 max-h-96 space-y-0.5 overflow-y-auto"
+                    >
+                      {items.map((txn, idx) => (
+                        <SearchResultRow
+                          key={txn.id}
+                          txn={txn}
+                          isKeyboardActive={idx === keyboardIndex}
+                          onSelect={handleOpenSummary}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-2 rounded-xl p-6 text-center">
+                      <p className="text-sm font-medium text-foreground">No matching transactions</p>
+                      <p className="mt-1 text-xs text-muted-foreground [text-wrap:pretty]">
+                        No records found for &ldquo;{debounced.trim() || trimmedQuery}&rdquo;. Try another merchant or category.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Minimal clean footer without keycap clutter */}
+                  <div className="mt-2 flex items-center justify-between rounded-lg bg-muted/25 px-3 py-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={viewAllResults}
+                      className="flex cursor-pointer items-center gap-1 font-semibold text-primary transition-opacity duration-150 hover:opacity-80 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>View all in Transactions</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
   );
 }
 
@@ -808,8 +1318,9 @@ export default function Layout({ splashVisible }: LayoutProps) {
     await logout();
   };
 
-  // Enable productivity keyboard shortcuts
-  useKeyboardShortcuts();
+  // Enable productivity keyboard shortcuts (defer bare single keys on search pages
+  // so typing directly opens the expanded navbar search instead of navigating away).
+  useKeyboardShortcuts({ disableSingleKey: routeHasSearch(location.pathname) });
 
   useEffect(() => {
     const handleShowHelp = () => setHelpOpen(true);
@@ -841,9 +1352,12 @@ export default function Layout({ splashVisible }: LayoutProps) {
   }, [location.pathname]);
 
   // Search is scoped to Dashboard + Transactions. Leaving those pages clears
-  // the shared value so a stale query never filters the next visit.
+  // the shared value and collapses the overlay so a stale query never lingers.
   useEffect(() => {
-    if (!routeHasSearch(location.pathname)) setNavSearch("");
+    if (!routeHasSearch(location.pathname)) {
+      closeNavSearch();
+      setNavSearch("");
+    }
   }, [location.pathname]);
 
   // Removed aggressive ML preload - let React Query cache handle it on-demand
@@ -905,6 +1419,7 @@ export default function Layout({ splashVisible }: LayoutProps) {
       />
 
       <UserGuide open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <ExpandedSearchOverlay splashVisible={splashVisible} />
       <CommandPalette
         open={cmdPaletteOpen}
         onClose={() => setCmdPaletteOpen(false)}

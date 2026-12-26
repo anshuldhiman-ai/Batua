@@ -15,7 +15,13 @@ interface Shortcut {
   action: () => void;
 }
 
-export function useKeyboardShortcuts() {
+interface ShortcutOptions {
+  /** Disable bare single-character shortcuts so direct type-to-search can capture them. */
+  disableSingleKey?: boolean;
+}
+
+export function useKeyboardShortcuts(options: ShortcutOptions = {}) {
+  const { disableSingleKey = false } = options;
   const navigate = useNavigate();
 
   const shortcuts: Shortcut[] = [
@@ -102,6 +108,12 @@ export function useKeyboardShortcuts() {
       const shift = e.shiftKey;
       const alt = e.altKey;
 
+      // On pages with direct type-to-search, let bare letters/digits reach the search bar
+      // while keeping modifier combos (Ctrl/Cmd+K) and '?' help active.
+      if (disableSingleKey && !ctrl && !alt && e.key !== '?') {
+        return;
+      }
+
       const shortcut = shortcuts.find(
         (s) =>
           s.key.toLowerCase() === key &&
@@ -118,7 +130,7 @@ export function useKeyboardShortcuts() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate]);
+  }, [navigate, disableSingleKey]);
 
   return shortcuts;
 }
