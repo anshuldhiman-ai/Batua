@@ -20,7 +20,6 @@ import {
   CircleHelp,
   LogOut,
   Search,
-  LayoutGrid,
   ArrowLeft,
   ArrowRight,
   AlertCircle,
@@ -948,7 +947,6 @@ function DesktopTopNav({
 }) {
   const location = useLocation();
   const showSearch = routeHasSearch(location.pathname);
-  const pageTitle = PAGE_TITLES[location.pathname];
   const { isVisible } = useScrollDirection({ threshold: 12, topOffset: 45 });
   const isMac = typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 
@@ -967,30 +965,12 @@ function DesktopTopNav({
         mass: 0.6,
       }}
       className={cn(
-        "fixed top-0 right-0 z-30 hidden lg:flex h-16 items-center justify-between border-b border-border/40 bg-background/80 px-6 backdrop-blur-xl transition-[left] duration-300",
+        "fixed top-0 right-0 z-30 hidden lg:flex h-14 items-center justify-between gap-4 bg-background/80 px-6 backdrop-blur-xl transition-[left] duration-300",
         collapsed ? "left-[72px]" : "left-56"
       )}
     >
-      {/* Left side: Clean page context indicator - without duplicate 'Batua' text */}
-      <div className="flex items-center gap-3 shrink-0">
-        <div className="flex items-center gap-2">
-          {pageTitle ? (
-            <>
-              <LayoutGrid className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span className="text-sm font-semibold tracking-tight text-foreground">
-                {pageTitle}
-              </span>
-            </>
-          ) : (
-            <span className="text-sm font-semibold tracking-tight text-foreground">
-              Dashboard
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Center: Premium Search Bar */}
-      <div className="flex-1 max-w-xl mx-auto px-6">
+      {/* Center: Live transaction search on Dashboard/Transactions, compact quick-jump trigger elsewhere */}
+      <div className="flex-1 max-w-xl mx-auto">
         {showSearch ? (
           <NavSearchBar
             className="w-full"
@@ -1000,11 +980,27 @@ function DesktopTopNav({
                 : "Search transactions…"
             }
           />
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            data-testid="nav-command-trigger"
+            onClick={() => window.dispatchEvent(new CustomEvent("command-palette:open"))}
+            className={cn(
+              "group relative flex h-9 w-full items-center gap-2.5 rounded-full border border-border/50 bg-muted/40 px-4 text-left text-sm text-muted-foreground/75",
+              "shadow-[inset_0_1px_0_0_hsl(var(--foreground)/0.04)]",
+              "transition-[background-color,border-color,box-shadow] duration-200 ease-decel",
+              "hover:border-border/80 hover:bg-muted/65 hover:text-foreground hover:shadow-[0_4px_18px_-8px_hsl(var(--primary)/0.22),inset_0_1px_0_0_hsl(var(--foreground)/0.05)]",
+              "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            )}
+          >
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-colors duration-200 group-hover:text-primary" aria-hidden="true" />
+            <span className="truncate font-normal">Quick jump to a page or action…</span>
+          </button>
+        )}
       </div>
 
-      {/* Right side: Action controls (clean unboxed icons) */}
-      <div className="flex shrink-0 items-center gap-2">
+      {/* Right side: Action controls */}
+      <div className="flex shrink-0 items-center gap-2 ml-auto">
         <button
           type="button"
           onClick={() => window.dispatchEvent(new CustomEvent("command-palette:open"))}
@@ -1186,7 +1182,7 @@ function MobileNav({ onRequestSignOut }: { onRequestSignOut: () => void }) {
     >
       <div
         className={cn(
-          "pointer-events-auto flex items-center justify-between border-b border-border/40 bg-background/85 px-4 py-2.5 backdrop-blur-xl shadow-xs",
+          "pointer-events-auto flex items-center justify-between bg-background/85 px-4 py-2.5 backdrop-blur-xl",
           "[padding-left:max(1rem,env(safe-area-inset-left))]",
           "[padding-right:max(1rem,env(safe-area-inset-right))]",
           "[padding-top:max(0.625rem,env(safe-area-inset-top))]"
@@ -1227,7 +1223,7 @@ function MobileNav({ onRequestSignOut }: { onRequestSignOut: () => void }) {
 
       {/* Search — below the bar on small screens, Dashboard/Transactions only */}
       {showSearch && (
-        <div className="pointer-events-auto border-b border-border/40 bg-background/85 px-3 py-2 backdrop-blur-xl">
+        <div className="pointer-events-auto bg-background/85 px-3 py-2 backdrop-blur-xl">
           <NavSearchBar
             placeholder={
               location.pathname.startsWith("/dashboard")
@@ -1441,7 +1437,8 @@ export default function Layout({ splashVisible }: LayoutProps) {
       <main
         id="main-content"
         className={cn(
-          "mx-auto w-full max-w-[1600px] px-4 pb-10 pt-[5.75rem] lg:pr-6 lg:pt-[5.5rem]",
+          "mx-auto w-full max-w-[1600px] px-4 pb-10 lg:pr-6 lg:pt-[4.5rem]",
+          routeHasSearch(location.pathname) ? "pt-[5.75rem]" : "pt-[4.25rem]",
           "[padding-right:max(1rem,env(safe-area-inset-right))]",
           "[padding-bottom:max(2.5rem,env(safe-area-inset-bottom))]",
           "[padding-left:max(1rem,env(safe-area-inset-left))]",

@@ -40,7 +40,11 @@ import PageHeader from "@/components/PageHeader";
 import UploadProgress from "@/components/UploadProgress";
 const ReceiptScanner = React.lazy(() => import("@/components/ReceiptScanner"));
 const ExportDialog = React.lazy(() => import("@/components/ExportDialog"));
-import { useNavSearch } from "@/components/Layout";
+import {
+  useNavSearch,
+  consumeTransactionHighlight,
+  type HighlightTxnTarget,
+} from "@/components/Layout";
 import { parseReceiptText, type ParsedReceipt } from "@/lib/parse-receipt";
 
 const PAGE_SIZE = 15;
@@ -101,6 +105,10 @@ export default function Transactions() {
   const [receiptModalOpen, setReceiptModalOpen] = React.useState(false);
   const [scanningReceipt, setScanningReceipt] = React.useState(false);
   const receiptInputRef = React.useRef(null);
+  const [pendingHighlight, setPendingHighlight] = React.useState<HighlightTxnTarget | null>(null);
+  const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
+  const pageLookupIdRef = React.useRef<string | null>(null);
+  const highlightTimerRef = React.useRef<number | null>(null);
   // Tracks whether this page is still mounted so the upload poll loop can
   // stop after navigation instead of hammering the progress endpoint and
   // setting state on a dead component.
@@ -252,11 +260,114 @@ export default function Transactions() {
       .catch(() => {});
   }, []);
 
-  // Reset to page 1 when filters change
+  // Reset to page 1 when filters change (skip resetting when jumping to a highlighted txn page).
   React.useEffect(() => {
+    if (pendingHighlight && pageLookupIdRef.current === pendingHighlight.id) {
+      return;
+    }
     setPage(1);
     setSelected(new Set());
   }, [debouncedSearch, category, paymentMethodFilter, transactionTypeFilter, dateRange, sortBy, sortOrder]);
+
+  // Receive highlight requests from the global search summary view (both on mount and live).
+  React.useEffect(() => {
+    const startHighlight = (target: HighlightTxnTarget | null) => {
+      if (!target?.id) return;
+      pageLookupIdRef.current = null;
+      setPendingHighlight(target);
+      // Clear filters so the target transaction is reachable inside the full ledger.
+      setSearch("");
+      setCategory("All");
+      setPaymentMethodFilter("All");
+      setTransactionTypeFilter("All");
+      setDateRange({ start: "", end: "" });
+    };
+
+    const initial = consumeTransactionHighlight();
+    if (initial) startHighlight(initial);
+
+    const onHighlight = (e: Event) => {
+      const detail = (e as CustomEvent<HighlightTxnTarget>).detail;
+      startHighlight(detail);
+    };
+    window.addEventListener("transaction:highlight", onHighlight);
+    return () => {
+      window.removeEventListener("transaction:highlight", onHighlight);
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    };
+  }, [setSearch]);
+
+  // Once the ledger finishes loading, locate the requested row (switching pages if needed),
+  // scroll it into view, and trigger a 2.6s glow-up highlight animation.
+  React.useEffect(() => {
+    if (!pendingHighlight || transactionsQuery.isFetching) return;
+    if (debouncedSearch || category !== "All" || paymentMethodFilter !== "All" || transactionTypeFilter !== "All" || dateRange.start || dateRange.end) {
+      return;
+    }
+
+    const match = (data.items || []).find((t) => t.id === pendingHighlight.id);
+    if (match) {
+      setHighlightedId(pendingHighlight.id);
+      setPendingHighlight(null);
+      pageLookupIdRef.current = null;
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedId(null);
+      }, 2800);
+      window.requestAnimationFrame(() => {
+        const el = document.querySelector(`[data-testid="txn-row-${match.id}"]`);
+        if (el && typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+      return;
+    }
+
+    if (pageLookupIdRef.current === pendingHighlight.id) {
+      setPendingHighlight(null);
+      pageLookupIdRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    pageLookupIdRef.current = pendingHighlight.id;
+    api
+      .get("/transactions/", {
+        params: {
+          page: 1,
+          page_size: 2500,
+          sort_by: sortBy,
+          sort_order: sortOrder,
+        },
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const allItems = res.data?.items || [];
+        const idx = allItems.findIndex((t) => t.id === pendingHighlight.id);
+        if (idx >= 0) {
+          const targetPage = Math.floor(idx / PAGE_SIZE) + 1;
+          if (targetPage !== page) {
+            setPage(targetPage);
+          } else {
+            setPendingHighlight(null);
+            pageLookupIdRef.current = null;
+          }
+        } else {
+          setPendingHighlight(null);
+          pageLookupIdRef.current = null;
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPendingHighlight(null);
+          pageLookupIdRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingHighlight, transactionsQuery.isFetching, data.items, debouncedSearch, category, paymentMethodFilter, transactionTypeFilter, dateRange, sortBy, sortOrder, page]);
 
   const handleSort = (field) => {
     if (sortBy === field) {
@@ -834,7 +945,14 @@ export default function Transactions() {
                   <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No transactions found.</td></tr>
                 ) : (
                   data.items.map((t) => (
-                    <tr key={t.id} data-testid={`txn-row-${t.id}`} className="border-b border-border/60 hover:bg-accent/40">
+                    <tr
+                      key={t.id}
+                      data-testid={`txn-row-${t.id}`}
+                      className={cn(
+                        "border-b border-border/60 transition-colors hover:bg-accent/40",
+                        highlightedId === t.id && "txn-row-glow"
+                      )}
+                    >
                       <td className="p-3"><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleSelect(t.id)} /></td>
                       <td className="whitespace-nowrap p-3 text-muted-foreground">{formatDate(t.date)}</td>
                       <td className="p-3 font-medium">{t.description}</td>

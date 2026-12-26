@@ -1105,6 +1105,127 @@ input:checked + .auth-check-glyph .auth-check-path {
   animation: tour-ring-breathe 2.4s ease-in-out infinite;
 }
 
+/* Search jump highlight — animates td cells directly so border-collapse tables
+   render a crisp luminous sweep, edge rails, and left accent bar across all
+   browsers for 2.8s before gracefully fading back to normal. */
+@keyframes txn-row-glow-cell {
+  0% {
+    background-color: hsl(var(--primary) / 0.28);
+    box-shadow:
+      inset 0 1px 0 0 hsl(var(--primary) / 0.8),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.8);
+  }
+  18% {
+    background-color: hsl(var(--primary) / 0.14);
+    box-shadow:
+      inset 0 1px 0 0 hsl(var(--primary) / 0.45),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.45);
+  }
+  36% {
+    background-color: hsl(var(--primary) / 0.26);
+    box-shadow:
+      inset 0 1px 0 0 hsl(var(--primary) / 0.78),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.78);
+  }
+  70% {
+    background-color: hsl(var(--primary) / 0.14);
+    box-shadow:
+      inset 0 1px 0 0 hsl(var(--primary) / 0.32),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.32);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow:
+      inset 0 1px 0 0 transparent,
+      inset 0 -1px 0 0 transparent;
+  }
+}
+@keyframes txn-row-glow-first {
+  0% {
+    box-shadow:
+      inset 4px 0 0 0 hsl(var(--primary)),
+      inset 18px 0 28px -10px hsl(var(--primary) / 0.55),
+      inset 0 1px 0 0 hsl(var(--primary) / 0.8),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.8);
+  }
+  36% {
+    box-shadow:
+      inset 4px 0 0 0 hsl(var(--primary)),
+      inset 16px 0 24px -10px hsl(var(--primary) / 0.48),
+      inset 0 1px 0 0 hsl(var(--primary) / 0.78),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.78);
+  }
+  70% {
+    box-shadow:
+      inset 3px 0 0 0 hsl(var(--primary) / 0.55),
+      inset 10px 0 18px -10px hsl(var(--primary) / 0.25),
+      inset 0 1px 0 0 hsl(var(--primary) / 0.32),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.32);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 0 transparent,
+      inset 0 0 0 0 transparent,
+      inset 0 1px 0 0 transparent,
+      inset 0 -1px 0 0 transparent;
+  }
+}
+@keyframes txn-row-glow-last {
+  0% {
+    box-shadow:
+      inset -3px 0 0 0 hsl(var(--primary) / 0.65),
+      inset -16px 0 24px -10px hsl(var(--primary) / 0.4),
+      inset 0 1px 0 0 hsl(var(--primary) / 0.8),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.8);
+  }
+  36% {
+    box-shadow:
+      inset -3px 0 0 0 hsl(var(--primary) / 0.55),
+      inset -14px 0 20px -10px hsl(var(--primary) / 0.35),
+      inset 0 1px 0 0 hsl(var(--primary) / 0.78),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.78);
+  }
+  70% {
+    box-shadow:
+      inset -2px 0 0 0 hsl(var(--primary) / 0.3),
+      inset -8px 0 16px -10px hsl(var(--primary) / 0.16),
+      inset 0 1px 0 0 hsl(var(--primary) / 0.32),
+      inset 0 -1px 0 0 hsl(var(--primary) / 0.32);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 0 transparent,
+      inset 0 0 0 0 transparent,
+      inset 0 1px 0 0 transparent,
+      inset 0 -1px 0 0 transparent;
+  }
+}
+.txn-row-glow > td {
+  animation: txn-row-glow-cell 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.txn-row-glow > td:first-child {
+  animation:
+    txn-row-glow-cell 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    txn-row-glow-first 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.txn-row-glow > td:last-child {
+  animation:
+    txn-row-glow-cell 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    txn-row-glow-last 2.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .txn-row-glow > td,
+  .txn-row-glow > td:first-child,
+  .txn-row-glow > td:last-child {
+    animation: none;
+    background-color: hsl(var(--primary) / 0.14);
+    box-shadow: inset 0 1px 0 0 hsl(var(--primary) / 0.45), inset 0 -1px 0 0 hsl(var(--primary) / 0.45);
+  }
+  .txn-row-glow > td:first-child {
+    box-shadow: inset 3px 0 0 0 hsl(var(--primary)), inset 0 1px 0 0 hsl(var(--primary) / 0.45), inset 0 -1px 0 0 hsl(var(--primary) / 0.45);
+  }
+}
+
 /* Thin scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
@@ -1177,33 +1298,10 @@ input:checked + .auth-check-glyph .auth-check-path {
 }
 
 /* ── Clean Print & PDF Generation ── */
-/* Suppresses browser URL/title headers & adds native bottom-right page numbering */
+/* margin: 0 removes Chrome/Edge browser headers ("12/1/26 ... Batua Statement") and URL footers */
 @page {
   size: A4 portrait;
-  margin: 14mm 14mm 14mm 14mm;
-
-  @top-left {
-    content: none;
-  }
-  @top-center {
-    content: none;
-  }
-  @top-right {
-    content: none;
-  }
-  @bottom-left {
-    content: none;
-  }
-  @bottom-center {
-    content: none;
-  }
-  @bottom-right {
-    content: "Page " counter(page) " of " counter(pages);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-    font-size: 9pt;
-    font-weight: 500;
-    color: #6b7280;
-  }
+  margin: 0;
 }
 
 @media print {
@@ -1260,14 +1358,34 @@ input:checked + .auth-check-glyph .auth-check-path {
     width: 100% !important;
     max-width: 100% !important;
     height: auto !important;
+    min-height: 100vh !important;
     max-height: none !important;
     overflow: visible !important;
-    padding: 0 !important;
+    padding: 0 14mm !important;
     margin: 0 auto !important;
     box-shadow: none !important;
     border: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .print-layout-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  .print-page-spacer-head {
+    display: table-header-group !important;
+  }
+
+  .print-page-spacer-foot {
+    display: table-footer-group !important;
+  }
+
+  .print-page-spacer-cell {
+    height: 14mm !important;
+    padding: 0 !important;
+    border: none !important;
   }
 
   .statement-kpi-grid {
@@ -1282,12 +1400,14 @@ input:checked + .auth-check-glyph .auth-check-path {
   }
 
   #printable-statement[data-theme="light"],
+  html:has(#printable-statement[data-theme="light"]),
   body:has(#printable-statement[data-theme="light"]) {
     background: #ffffff !important;
     color: #0b1915 !important;
   }
 
   #printable-statement[data-theme="dark"],
+  html:has(#printable-statement[data-theme="dark"]),
   body:has(#printable-statement[data-theme="dark"]) {
     background: #0b1411 !important;
     color: #f0f5f2 !important;
