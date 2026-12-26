@@ -5,22 +5,17 @@ import {
   Calendar,
   Lightbulb,
   AlertCircle,
-  TrendingUp,
-  TrendingDown,
   ChevronRight,
-  Info,
   Coins,
   Activity,
   RefreshCw,
-  Sparkles,
-  BarChart3,
-  ShieldCheck,
   ShieldAlert,
+  BarChart3,
+  Repeat,
   ArrowUpRight,
   ArrowDownRight,
-  CheckCircle2,
+  Layers,
 } from "lucide-react";
-import { motion } from "framer-motion";
 import {
   ResponsiveContainer,
   BarChart,
@@ -38,18 +33,24 @@ import PageHeader from "@/components/PageHeader";
 import QAChatWidget from "@/components/QAChatWidget";
 import KPICard from "@/components/KPICard";
 import { ChartTooltip, CHART_AXIS, CHART_GRID } from "@/components/Charts";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, formatINR, formatMonth, formatDate } from "@/lib/utils-finance";
+import { api, formatINR, formatMonth, formatDate, categoryColor } from "@/lib/utils-finance";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { spring } from "@/lib/motion";
 
-// Global cache to persist data across component unmounts/remounts
-const globalCache = {
+// Persist fetched analytics across page switches within a short TTL.
+const globalCache: {
+  patterns: any;
+  forecast: any;
+  recs: any;
+  anomalies: any;
+  loaded: boolean;
+  updatedAt: number;
+} = {
   patterns: null,
   forecast: null,
   recs: null,
@@ -58,21 +59,17 @@ const globalCache = {
   updatedAt: 0,
 };
 
-// Re-fetch ML results after this long even if nothing explicitly invalidated
 const ML_CACHE_TTL_MS = 5 * 60 * 1000;
-
-// Shared across every recharts component on this page
-const CHART_DEFAULTS = { isAnimationActive: false };
-const CHART_HEIGHT = 220;
+const CHART_HEIGHT = 240;
 
 const FORECAST_METHOD_LABEL: Record<string, string> = {
   linear_trend: "Linear trend",
   robust_trend: "Robust trend (median slope)",
   damped_holt: "Damped trend (Holt)",
-  seasonal_naive: "Seasonal — same month last year",
+  seasonal_naive: "Seasonal (same month last year)",
   median_level: "Typical month (median)",
-  moving_average: "Recent average",
-  combined: "Income & spending models combined",
+  moving_average: "3 month average",
+  combined: "Income and spending models",
   average: "Average of available months",
 };
 
@@ -82,63 +79,72 @@ const ANOMALY_TYPE_LABEL: Record<string, string> = {
   new_category: "New category",
 };
 
-function hasMeaningfulData(value) {
+const WEEKDAY_SHORT: Record<string, string> = {
+  Monday: "Mon",
+  Tuesday: "Tue",
+  Wednesday: "Wed",
+  Thursday: "Thu",
+  Friday: "Fri",
+  Saturday: "Sat",
+  Sunday: "Sun",
+};
+
+function hasMeaningfulData(value: any): boolean {
   return Boolean(value && !value.empty && Object.keys(value).length > 0);
 }
 
-// ── Premium Components ───────────────────────────────────────────────
-
-function InsightCard({ children, className }: any) {
+function SectionHeading({
+  icon: Icon,
+  title,
+  subtitle,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  subtitle?: string;
+}) {
   return (
-    <Card className={cn("border-border/50 bg-gradient-to-br from-card to-muted/30/50 shadow-sm hover:shadow-md transition-shadow", className)}>
-      {children}
-    </Card>
-  );
-}
-
-function EmptyState({ icon: Icon = Info, title, description, action }: any) {
-  return (
-    <Card className="border-dashed">
-      <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 shadow-sm">
-          <Icon className="h-6 w-6 text-primary" aria-hidden="true" />
+    <div className="flex items-end justify-between gap-4">
+      <div className="flex items-center gap-3">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <Icon className="h-4 w-4" aria-hidden="true" />
         </div>
-        <h3 className="mt-4 text-base font-semibold text-foreground">{title}</h3>
-        <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
-        {action && <div className="mt-4">{action}</div>}
-      </CardContent>
-    </Card>
-  );
-}
-
-function ErrorState({ message, onRetry }: any) {
-  return (
-    <Card className="border-destructive/30 bg-destructive/5">
-      <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-destructive/30 bg-destructive/10">
-          <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
+        <div>
+          <h2 className="font-display text-sm font-semibold tracking-tight text-foreground">
+            {title}
+          </h2>
+          {subtitle ? (
+            <p className="text-xs text-muted-foreground">{subtitle}</p>
+          ) : null}
         </div>
-        <h3 className="mt-4 text-base font-semibold text-foreground">Could not load this insight</h3>
-        <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">{message}</p>
-        <Button onClick={onRetry} variant="outline" size="default" className="mt-4 gap-2">
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Retry
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function StatRow({ label, value, className }: any) {
-  return (
-    <div className={cn("flex items-center justify-between gap-3 border-b border-border/40 py-2.5 last:border-0 text-xs", className)}>
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-semibold tabular-nums text-foreground">{value}</span>
+      </div>
     </div>
   );
 }
 
-// ── Main Component ───────────────────────────────────────────────────
+function EmptyPanel({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <Card className="border-dashed">
+      <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Brain className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <h3 className="mt-4 text-base font-semibold text-foreground">{title}</h3>
+        <p className="mt-2 max-w-md text-sm text-muted-foreground [text-wrap:pretty]">
+          {description}
+        </p>
+        {action ? <div className="mt-4">{action}</div> : null}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function MLInsights() {
   const queryClient = useQueryClient();
@@ -148,8 +154,8 @@ export default function MLInsights() {
   const [recs, setRecs] = useState(globalCache.recs);
   const [anomalies, setAnomalies] = useState(globalCache.anomalies);
   const [loading, setLoading] = useState(!globalCache.loaded);
-  const [error, setError] = useState(null);
-  const [endpointErrors, setEndpointErrors] = useState<any>({});
+  const [error, setError] = useState<string | null>(null);
+  const [endpointErrors, setEndpointErrors] = useState<string[]>([]);
 
   const loadData = useCallback(async (force = false) => {
     if (!force && globalCache.loaded && Date.now() - globalCache.updatedAt < ML_CACHE_TTL_MS) {
@@ -158,7 +164,7 @@ export default function MLInsights() {
 
     setLoading(true);
     setError(null);
-    setEndpointErrors({});
+    setEndpointErrors([]);
     try {
       const [patternsRes, forecastRes, recsRes, anomaliesRes] = await Promise.allSettled([
         api.get("/ml/spending-patterns"),
@@ -167,54 +173,59 @@ export default function MLInsights() {
         api.get("/ml/anomalies"),
       ]);
 
-      const nextErrors: any = {};
+      const warnings: string[] = [];
+
       if (patternsRes.status === "fulfilled") {
         setPatterns(patternsRes.value.data);
         globalCache.patterns = patternsRes.value.data;
       } else {
         setPatterns(null);
         globalCache.patterns = null;
-        nextErrors.patterns = "Spending pattern analysis is unavailable right now.";
+        warnings.push("spending patterns");
       }
+
       if (forecastRes.status === "fulfilled") {
         setForecast(forecastRes.value.data);
         globalCache.forecast = forecastRes.value.data;
       } else {
         setForecast(null);
         globalCache.forecast = null;
-        nextErrors.forecast = "Cash-flow forecasting is unavailable right now.";
+        warnings.push("cash flow forecast");
       }
+
       if (recsRes.status === "fulfilled") {
         setRecs(recsRes.value.data);
         globalCache.recs = recsRes.value.data;
       } else {
         setRecs(null);
         globalCache.recs = null;
-        nextErrors.recommendations = "Smart recommendations are unavailable right now.";
+        warnings.push("savings recommendations");
       }
+
       if (anomaliesRes.status === "fulfilled") {
         setAnomalies(anomaliesRes.value.data);
         globalCache.anomalies = anomaliesRes.value.data;
       } else {
         setAnomalies(null);
         globalCache.anomalies = null;
-        nextErrors.anomalies = "Unusual-activity detection is unavailable right now.";
+        warnings.push("unusual activity");
       }
-      setEndpointErrors(nextErrors);
+
+      setEndpointErrors(warnings);
 
       const anyOk =
         patternsRes.status === "fulfilled" ||
         forecastRes.status === "fulfilled" ||
-        recsRes.status === "fulfilled";
+        recsRes.status === "fulfilled" ||
+        anomaliesRes.status === "fulfilled";
       globalCache.loaded = anyOk;
       globalCache.updatedAt = Date.now();
 
-      if (patternsRes.status === "rejected" && forecastRes.status === "rejected" && recsRes.status === "rejected") {
-        setError("Failed to connect to ML analytics services. Please ensure the backend server is running.");
+      if (!anyOk) {
+        setError("Could not reach analytics services. Ensure the backend server is running and retry.");
       }
-    } catch (err) {
-      console.error(err);
-      setError("Failed to connect to ML analytics services. Please ensure the backend server is running.");
+    } catch {
+      setError("Could not reach analytics services. Ensure the backend server is running and retry.");
     } finally {
       setLoading(false);
     }
@@ -225,7 +236,7 @@ export default function MLInsights() {
   }, [loadData]);
 
   useEffect(() => {
-    const onCacheEvent = (event) => {
+    const onCacheEvent = (event: any) => {
       const key = event?.query?.queryKey?.[0];
       if (key === "transactions" || key === "dashboard_metrics" || key === "category_breakdown") {
         globalCache.loaded = false;
@@ -235,7 +246,6 @@ export default function MLInsights() {
     return queryClient.getQueryCache().subscribe(onCacheEvent);
   }, [queryClient]);
 
-  // Derived data
   const monthly = patterns?.monthly_patterns;
   const weekday = patterns?.weekday_patterns;
   const clusters = patterns?.spending_clusters;
@@ -249,63 +259,104 @@ export default function MLInsights() {
   const anomalyItems = useMemo(() => anomalies?.anomalies || [], [anomalies]);
   const anomaliesReady = anomalyItems.length > 0;
 
-  const recommendationCount = recs?.recommendations?.length || 0;
+  const recommendationList = recs?.recommendations || [];
   const savingsMonthly = recs?.total_potential_monthly_savings || 0;
-  const hasCommitments =
-    (commitments?.categories?.length || 0) + (commitments?.subscriptions?.length || 0) > 0;
-
-  const nextForecast = forecast?.forecast?.[0];
-  const nextForecastLabel = nextForecast ? formatMonth(nextForecast.month) : "—";
-  const confidenceLabel = forecast?.confidence
-    ? forecast.confidence.charAt(0).toUpperCase() + forecast.confidence.slice(1)
-    : "—";
-  const trendLabel = monthly?.trend
-    ? monthly.trend.charAt(0).toUpperCase() + monthly.trend.slice(1)
-    : "—";
   const monthsOnRecord = monthly?.monthly_spending?.length || 0;
 
-  const forecastChartData = (forecast?.forecast || []).map((f) => ({
-    ...f,
-    bandBase: f.lower,
-    bandWidth: Math.max(0, f.upper - f.lower),
-  }));
+  const nextForecast = forecast?.forecast?.[0];
+  const nextForecastLabel = nextForecast ? formatMonth(nextForecast.month) : "Not available";
+  const confidenceLabel = forecast?.confidence
+    ? forecast.confidence.charAt(0).toUpperCase() + forecast.confidence.slice(1)
+    : "Low";
+  const trendLabel = monthly?.trend
+    ? monthly.trend.charAt(0).toUpperCase() + monthly.trend.slice(1)
+    : "No trend";
+
+  const forecastChartData = useMemo(
+    () =>
+      (forecast?.forecast || []).map((f: any) => ({
+        ...f,
+        bandBase: f.lower,
+        bandWidth: Math.max(0, (f.upper || 0) - (f.lower || 0)),
+      })),
+    [forecast]
+  );
+
+  const monthlyChartData = useMemo(
+    () =>
+      (monthly?.monthly_spending || []).slice(-12).map((m: any) => ({
+        month: m.month_str,
+        spending: Math.round(Number(m.sum) || 0),
+        mom: Number(m.mom_growth) || 0,
+        count: Number(m.count) || 0,
+      })),
+    [monthly]
+  );
+
+  const weekdayChartData = useMemo(() => {
+    const order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const raw = weekday?.weekday_spending || {};
+    return order.map((day) => ({
+      day: WEEKDAY_SHORT[day],
+      fullDay: day,
+      spending: Math.round(Number(raw[day]) || 0),
+    }));
+  }, [weekday]);
 
   const weekendDays = weekday?.weekend_vs_weekday;
-  const weekendTotal = weekendDays?.total || (weekendDays?.weekend || 0) + (weekendDays?.weekday || 0);
-  const weekendPercent = weekendTotal > 0 ? Math.round(((weekendDays?.weekend || 0) / weekendTotal) * 100) : 0;
+  const weekendTotal =
+    weekendDays?.total || (weekendDays?.weekend || 0) + (weekendDays?.weekday || 0);
+  const weekendPercent =
+    weekendTotal > 0 ? Math.round(((weekendDays?.weekend || 0) / weekendTotal) * 100) : 0;
+  const fixedPct = fixedSplit ? Math.round((fixedSplit.fixed_share || 0) * 100) : 0;
+  const recurringCategories = commitments?.categories || [];
+  const recurringSubs = commitments?.subscriptions || [];
+  const hasCommitments = recurringCategories.length > 0 || recurringSubs.length > 0;
 
-  // Loading states
   if (loading) {
     return (
       <div className="space-y-6">
-        <div>
-          <Skeleton className="h-8 w-52" />
-          <Skeleton className="mt-2 h-4 w-80" />
+        <div className="flex items-center justify-between">
+          <div>
+            <Skeleton className="h-8 w-56" />
+            <Skeleton className="mt-2 h-4 w-80" />
+          </div>
+          <Skeleton className="h-10 w-24 rounded-lg" />
         </div>
-        <Skeleton className="h-28 w-full rounded-xl" />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-[80px] rounded-xl" />
+            <Skeleton key={i} className="h-24 rounded-xl" />
           ))}
         </div>
-        <Skeleton className="h-48 w-full rounded-xl" />
         <Skeleton className="h-72 w-full rounded-xl" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton className="h-64 rounded-xl" />
+          <Skeleton className="h-64 rounded-xl" />
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex min-h-[360px] flex-col items-center justify-center space-y-4 rounded-2xl border border-destructive/25 bg-destructive/5 p-8 text-center">
-        <div className="rounded-full border border-destructive/30 bg-destructive/10 p-4">
-          <AlertCircle className="h-8 w-8 text-destructive" aria-hidden="true" />
-        </div>
-        <h2 className="text-lg font-bold">Analysis offline</h2>
-        <p className="max-w-md text-sm leading-relaxed text-muted-foreground">{error}</p>
-        <Button onClick={() => loadData(true)} className="mt-2 gap-2">
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          Retry connection
-        </Button>
+      <div className="page-enter space-y-6">
+        <PageHeader
+          title="ML Insights"
+          subtitle="Spending patterns, forecasts, and anomaly checks computed from your transactions"
+        />
+        <Card className="border-destructive/30">
+          <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
+              <AlertCircle className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h2 className="mt-4 text-base font-semibold text-foreground">Insights unavailable</h2>
+            <p className="mt-2 max-w-md text-sm text-muted-foreground [text-wrap:pretty]">{error}</p>
+            <Button onClick={() => loadData(true)} className="mt-4 gap-2 active:scale-[0.98]">
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -313,346 +364,650 @@ export default function MLInsights() {
   const anyData = patternsReady || forecastReady || recsReady || anomaliesReady;
 
   return (
-    <div className="page-enter relative">
-      <div className="relative z-10 space-y-8 pb-12">
-        <PageHeader
-          title="Smart Money Insights"
-          subtitle="AI-powered analysis to help you understand, optimize, and grow your finances"
-          actions={
-            <>
-              <Badge variant="secondary" className="hidden items-center gap-1.5 px-2.5 py-1 text-[11px] sm:inline-flex">
-                <Sparkles className="h-3 w-3" aria-hidden="true" /> AI-powered
-              </Badge>
-              <Button
-                variant="outline"
-                size="default"
-                onClick={() => loadData(true)}
-                disabled={loading}
-                data-testid="ml-refresh-btn"
-                className="gap-2"
-              >
-                <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
-                Refresh
-              </Button>
-            </>
+    <div className="page-enter space-y-6 pb-12">
+      <PageHeader
+        title="ML Insights"
+        subtitle="Spending patterns, cash flow projections, and unusual activity computed from your ledger"
+        actions={
+          <>
+            <Badge variant="secondary" className="hidden items-center gap-1.5 px-2.5 py-1 text-xs sm:inline-flex">
+              <Brain className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              On device analytics
+            </Badge>
+            <Button
+              variant="outline"
+              onClick={() => loadData(true)}
+              disabled={loading}
+              data-testid="ml-refresh-btn"
+              className="gap-2 active:scale-[0.98]"
+            >
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
+              Refresh
+            </Button>
+          </>
+        }
+      />
+
+      {endpointErrors.length > 0 && anyData && (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="[text-wrap:pretty]">
+            Some sections could not load right now: {endpointErrors.join(", ")}. Try refreshing.
+          </span>
+        </div>
+      )}
+
+      {!anyData ? (
+        <EmptyPanel
+          title="Not enough data for insights yet"
+          description="Add transactions or import a bank statement. Batua will compute spending trends, recurring bills, forecasts, and savings tips directly from your history."
+          action={
+            <Link to="/transactions" className={cn(buttonVariants(), "gap-2")}>
+              Add transactions
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
           }
         />
+      ) : (
+        <>
+          {/* Summary KPIs */}
+          <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <KPICard
+              label="Monthly spending"
+              value={
+                monthly?.avg_monthly_spending != null
+                  ? formatINR(monthly.avg_monthly_spending, { compact: true })
+                  : "—"
+              }
+              note={monthsOnRecord ? `${monthsOnRecord} month${monthsOnRecord === 1 ? "" : "s"} tracked` : "Add expenses"}
+              icon={Coins}
+              accent="sky"
+            />
+            <KPICard
+              label="Spending trend"
+              value={trendLabel}
+              note={patternsReady ? "Across tracked months" : "Needs more history"}
+              icon={Activity}
+              accent={monthly?.trend === "increasing" ? "rose" : "emerald"}
+            />
+            <KPICard
+              label="Next month net"
+              value={
+                nextForecast
+                  ? formatINR(nextForecast.predicted_cashflow, { compact: true })
+                  : "—"
+              }
+              note={nextForecast ? nextForecastLabel : "Needs more history"}
+              icon={Calendar}
+              accent="primary"
+            />
+            <KPICard
+              label="Savings potential"
+              value={savingsMonthly > 0 ? `${formatINR(savingsMonthly, { compact: true })}/mo` : "—"}
+              note={
+                recommendationList.length
+                  ? `${recommendationList.length} action${recommendationList.length === 1 ? "" : "s"} found`
+                  : "Add expenses"
+              }
+              icon={Lightbulb}
+              accent="emerald"
+            />
+          </section>
 
-        {!anyData ? (
-          <EmptyState
-            icon={Sparkles}
-            title="Start tracking to see insights"
-            description="Add transactions or import a statement. Batua will analyze your spending patterns, forecast cash flow, and suggest ways to save."
-            action={
-              <Link to="/transactions" className={cn(buttonVariants({ size: "default" }), "gap-2")}>
-                Add transactions <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            }
-          />
-        ) : (
-          <>
-            {/* Key Metrics */}
-            <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <KPICard
-                label="Monthly spending"
-                value={monthly?.avg_monthly_spending != null ? formatINR(monthly.avg_monthly_spending, { compact: true }) : "—"}
-                note={monthsOnRecord ? `${monthsOnRecord} month${monthsOnRecord === 1 ? "" : "s"} of data` : "Add transactions"}
-                icon={Coins}
-                accent="sky"
-              />
-              <KPICard
-                label="Spending trend"
-                value={trendLabel}
-                note={patternsReady ? "Based on your history" : "Not enough data"}
-                icon={Activity}
-                accent={monthly?.trend === "increasing" ? "rose" : "emerald"}
-              />
-              <KPICard
-                label="Next month forecast"
-                value={nextForecast ? formatINR(nextForecast.predicted_cashflow, { compact: true }) : "—"}
-                note={nextForecast ? nextForecastLabel : "Add more transactions"}
+          {/* Cash flow forecast */}
+          {forecastReady && (
+            <section className="space-y-3">
+              <SectionHeading
                 icon={Calendar}
-                accent="primary"
+                title="Cash flow forecast"
+                subtitle="Walk forward model selected from your own monthly history"
               />
-              <KPICard
-                label="Potential savings"
-                value={savingsMonthly > 0 ? `${formatINR(savingsMonthly, { compact: true })}/mo` : "—"}
-                note={recommendationCount ? `${recommendationCount} tip${recommendationCount === 1 ? "" : "s"}` : "Add expenses"}
-                icon={Lightbulb}
-                accent="emerald"
-              />
-            </section>
-
-            {/* Smart Recommendations */}
-            {recsReady && recommendationCount > 0 && (
-              <section>
-                <CardHeader className="px-0 pb-4">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Lightbulb className="h-5 w-5 text-primary" />
-                    Ways to save money
-                  </CardTitle>
-                </CardHeader>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                  {recs.recommendations.map((r, i) => {
-                    const priorityColor = r.priority === "high" ? "text-rose-500" : r.priority === "medium" ? "text-amber-500" : "text-emerald-500";
-                    const priorityBg = r.priority === "high" ? "bg-rose-500/10" : r.priority === "medium" ? "bg-amber-500/10" : "bg-emerald-500/10";
-                    return (
-                      <motion.div
-                        key={i}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.05 }}
-                      >
-                        <InsightCard>
-                          <CardContent className="p-4">
-                            <div className="mb-3 flex items-center justify-between">
-                              <span className={cn("text-[10.5px] font-semibold capitalize px-2 py-1 rounded-full", priorityColor, priorityBg)}>
-                                {r.priority} priority
-                              </span>
-                              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                                Save {formatINR(r.potential_savings)}/mo
-                              </span>
-                            </div>
-                            <h3 className="text-sm font-semibold text-foreground mb-2">{r.title}</h3>
-                            <p className="text-xs leading-relaxed text-muted-foreground line-clamp-2">{r.description}</p>
-                          </CardContent>
-                        </InsightCard>
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Cash Flow Forecast */}
-            {forecastReady && (
-              <section>
-                <CardHeader className="px-0 pb-4">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Calendar className="h-5 w-5 text-primary" />
-                    Cash flow forecast
-                  </CardTitle>
-                </CardHeader>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                  <InsightCard className="lg:col-span-2">
-                    <CardContent className="p-4">
-                      <div className="mb-3 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-muted-foreground">3-month projection</span>
-                        <span className="text-xs text-muted-foreground">80% confidence range</span>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                <Card className="lg:col-span-8">
+                  <CardHeader className="flex flex-row items-center justify-between pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">
+                      Projected net cash flow
+                    </CardTitle>
+                    <span className="text-xs text-muted-foreground">80% range</span>
+                  </CardHeader>
+                  <CardContent>
+                    {forecastChartData.length ? (
+                      <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+                        <AreaChart
+                          data={forecastChartData}
+                          margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+                          <XAxis
+                            dataKey="month"
+                            stroke={CHART_AXIS}
+                            fontSize={12}
+                            tickLine={false}
+                            tickFormatter={formatMonth}
+                          />
+                          <YAxis
+                            stroke={CHART_AXIS}
+                            fontSize={12}
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => formatINR(v, { compact: true })}
+                          />
+                          <Tooltip content={<ChartTooltip labelFormatter={formatMonth} />} />
+                          <Area
+                            type="monotone"
+                            dataKey="bandBase"
+                            stackId="band"
+                            stroke="none"
+                            fill="transparent"
+                            legendType="none"
+                            tooltipType="none"
+                            isAnimationActive={false}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="bandWidth"
+                            stackId="band"
+                            stroke="none"
+                            fill="hsl(var(--primary))"
+                            fillOpacity={0.14}
+                            legendType="none"
+                            tooltipType="none"
+                            isAnimationActive={false}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="predicted_cashflow"
+                            name="Projected net"
+                            stroke="hsl(var(--primary))"
+                            strokeWidth={2}
+                            fill="hsl(var(--primary))"
+                            fillOpacity={0.08}
+                            isAnimationActive={false}
+                            activeDot={{
+                              r: 5,
+                              strokeWidth: 2,
+                              stroke: "hsl(var(--primary))",
+                              fill: "hsl(var(--background))",
+                            }}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="flex h-56 items-center justify-center text-sm text-muted-foreground">
+                        Forecast requires at least two months of data.
                       </div>
-                      {forecastChartData.length ? (
-                        <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-                          <AreaChart data={forecastChartData} margin={{ top: 4, right: 4, left: -24, bottom: 0 }} {...CHART_DEFAULTS}>
-                            <defs>
-                              <linearGradient id="gForecast" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.45} />
-                                <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.04} />
-                              </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
-                            <XAxis dataKey="month" stroke={CHART_AXIS} fontSize={10} tickLine={false} tickFormatter={formatMonth} />
-                            <YAxis stroke={CHART_AXIS} fontSize={10} tickLine={false} axisLine={false} tickFormatter={(v) => formatINR(v, { compact: true })} />
-                            <Tooltip content={<ChartTooltip labelFormatter={formatMonth} />} />
-                            <Area type="monotone" dataKey="bandBase" stackId="band" stroke="none" fill="transparent" legendType="none" tooltipType="none" isAnimationActive={false} />
-                            <Area type="monotone" dataKey="bandWidth" stackId="band" stroke="none" fill="hsl(var(--primary))" fillOpacity={0.15} legendType="none" tooltipType="none" isAnimationActive={false} />
-                            <Area
-                              type="monotone"
-                              dataKey="predicted_cashflow"
-                              name="Projected cash flow"
-                              stroke="hsl(var(--primary))"
-                              strokeWidth={2}
-                              fill="url(#gForecast)"
-                              activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--primary))", fill: "hsl(var(--background))" }}
-                            />
-                          </AreaChart>
-                        </ResponsiveContainer>
-                      ) : (
-                        <div className="flex h-[200px] items-center justify-center text-xs text-muted-foreground">
-                          Forecast not available
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card className="lg:col-span-4">
+                  <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {nextForecastLabel}
+                      </p>
+                      <p className="kpi-number mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                        {formatINR(nextForecast?.predicted_cashflow || 0)}
+                      </p>
+                      <div className="mt-2 flex items-center gap-2">
+                        <Badge
+                          variant={
+                            forecast?.confidence === "high"
+                              ? "success"
+                              : forecast?.confidence === "medium"
+                                ? "warning"
+                                : "secondary"
+                          }
+                        >
+                          {confidenceLabel} confidence
+                        </Badge>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 rounded-lg bg-muted/35 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">3 month total</span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatINR(forecast?.three_month_total || 0)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">Model</span>
+                        <span className="text-right font-medium text-foreground">
+                          {FORECAST_METHOD_LABEL[forecast?.method ?? ""] || "Standard"}
+                        </span>
+                      </div>
+                      {forecast?.backtest && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Beats 3 mo avg</span>
+                          <span className="font-semibold text-foreground">
+                            {forecast.backtest.beats_baseline ? "Yes" : "No"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {forecastChartData.length > 0 && (
+                      <div className="space-y-1.5 text-xs">
+                        {forecastChartData.map((row: any) => (
+                          <div
+                            key={row.month}
+                            className="flex items-center justify-between rounded-lg bg-muted/25 px-3 py-2"
+                          >
+                            <span className="font-medium text-foreground">
+                              {formatMonth(row.month)}
+                            </span>
+                            <span className="font-mono font-semibold tabular-nums text-foreground">
+                              {formatINR(row.predicted_cashflow, { compact: true })}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            </section>
+          )}
+
+          {/* Monthly & weekday spending */}
+          {patternsReady && (monthlyChartData.length > 0 || weekdayChartData.length > 0) && (
+            <section className="space-y-3">
+              <SectionHeading
+                icon={BarChart3}
+                title="Spending rhythm"
+                subtitle="How expenses move across months and days of the week"
+              />
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {monthlyChartData.length > 0 && (
+                  <Card>
+                    <CardHeader className="flex flex-row items-center justify-between pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">
+                        Monthly expenses
+                      </CardTitle>
+                      {seasonal?.peak_spending_month && (
+                        <span className="text-xs text-muted-foreground">
+                          Peak: {seasonal.peak_spending_month}
+                        </span>
+                      )}
+                    </CardHeader>
+                    <CardContent>
+                      <ResponsiveContainer width="100%" height={220}>
+                        <BarChart
+                          data={monthlyChartData}
+                          margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+                          <XAxis
+                            dataKey="month"
+                            stroke={CHART_AXIS}
+                            fontSize={12}
+                            tickLine={false}
+                            tickFormatter={formatMonth}
+                          />
+                          <YAxis
+                            stroke={CHART_AXIS}
+                            fontSize={12}
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => formatINR(v, { compact: true })}
+                          />
+                          <Tooltip content={<ChartTooltip labelFormatter={formatMonth} />} />
+                          <Bar
+                            dataKey="spending"
+                            name="Spending"
+                            fill="hsl(var(--primary))"
+                            radius={[6, 6, 0, 0]}
+                            isAnimationActive={false}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                      {seasonal?.peak_spending_month && seasonal?.lowest_spending_month && (
+                        <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                          <div className="rounded-lg bg-muted/35 p-3">
+                            <span className="flex items-center gap-1 text-muted-foreground">
+                              <ArrowUpRight className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
+                              Highest month
+                            </span>
+                            <p className="mt-1 font-semibold text-foreground">
+                              {seasonal.peak_spending_month}
+                            </p>
+                            <p className="font-mono tabular-nums text-muted-foreground">
+                              {formatINR(seasonal.peak_spending_amount || 0)}
+                            </p>
+                          </div>
+                          <div className="rounded-lg bg-muted/35 p-3">
+                            <span className="flex items-center gap-1 text-muted-foreground">
+                              <ArrowDownRight className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                              Lowest month
+                            </span>
+                            <p className="mt-1 font-semibold text-foreground">
+                              {seasonal.lowest_spending_month}
+                            </p>
+                            <p className="font-mono tabular-nums text-muted-foreground">
+                              {formatINR(seasonal.lowest_spending_amount || 0)}
+                            </p>
+                          </div>
                         </div>
                       )}
                     </CardContent>
-                  </InsightCard>
+                  </Card>
+                )}
 
-                  <InsightCard>
-                    <CardContent className="p-4">
-                      <div className="rounded-xl bg-gradient-to-br from-primary/15 to-primary/5 p-4 ring-1 ring-primary/10">
-                        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-primary opacity-80">
-                          {nextForecastLabel}
-                        </div>
-                        <div className="mt-2 text-2xl font-bold tabular-nums text-foreground">{formatINR(nextForecast?.predicted_cashflow || 0, { compact: true })}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">projected net</div>
-                      </div>
+                {weekdayChartData.length > 0 && (
+                  <Card>
+                    <CardHeader className="flex flex-row items-center justify-between pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">
+                        By day of week
+                      </CardTitle>
+                      {weekday?.highest_spending_day && (
+                        <span className="text-xs text-muted-foreground">
+                          Top day: {weekday.highest_spending_day}
+                        </span>
+                      )}
+                    </CardHeader>
+                    <CardContent>
+                      <ResponsiveContainer width="100%" height={220}>
+                        <BarChart
+                          data={weekdayChartData}
+                          margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} vertical={false} />
+                          <XAxis dataKey="day" stroke={CHART_AXIS} fontSize={12} tickLine={false} />
+                          <YAxis
+                            stroke={CHART_AXIS}
+                            fontSize={12}
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => formatINR(v, { compact: true })}
+                          />
+                          <Tooltip content={<ChartTooltip />} />
+                          <Bar dataKey="spending" name="Spending" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                            {weekdayChartData.map((entry) => (
+                              <Cell
+                                key={entry.fullDay}
+                                fill={
+                                  entry.fullDay === weekday?.highest_spending_day
+                                    ? "hsl(var(--chart-expense))"
+                                    : "hsl(var(--primary))"
+                                }
+                                fillOpacity={entry.fullDay === weekday?.highest_spending_day ? 0.9 : 0.65}
+                              />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
 
-                      <div className="mt-4 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Confidence</span>
-                          <Badge variant={forecast?.confidence === "high" ? "success" : forecast?.confidence === "medium" ? "warning" : "default"} className="text-[10.5px]">
-                            {confidenceLabel}
-                          </Badge>
+                      {weekendDays && (
+                        <div className="mt-3 rounded-lg bg-muted/35 p-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground">Weekend share</span>
+                            <span className="font-semibold tabular-nums text-foreground">
+                              {weekendPercent}%
+                            </span>
+                          </div>
+                          <Progress value={weekendPercent} className="mt-2 h-2" />
+                          <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+                            <span className="tabular-nums">
+                              Weekdays: {formatINR(weekendDays.weekday || 0, { compact: true })}
+                            </span>
+                            <span className="tabular-nums">
+                              Weekends: {formatINR(weekendDays.weekend || 0, { compact: true })}
+                            </span>
+                          </div>
                         </div>
-                        <StatRow label="3-month total" value={formatINR(forecast?.three_month_total || 0)} />
-                        <StatRow label="Model" value={FORECAST_METHOD_LABEL[forecast?.method ?? ""] || "—"} />
-                      </div>
+                      )}
                     </CardContent>
-                  </InsightCard>
-                </div>
-              </section>
-            )}
+                  </Card>
+                )}
+              </div>
+            </section>
+          )}
 
-            {/* Spending Patterns */}
-            {patternsReady && (
-              <section>
-                <CardHeader className="px-0 pb-4">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Brain className="h-5 w-5 text-primary" />
-                    Your spending patterns
-                  </CardTitle>
-                </CardHeader>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                  {/* Weekend vs Weekday */}
-                  {weekendDays && (
-                    <InsightCard>
-                      <CardContent className="p-4">
-                        <div className="mb-3 text-xs font-semibold text-muted-foreground">Weekend vs weekday spending</div>
-                        <div className="flex items-baseline justify-between mb-3">
-                          <span className="text-3xl font-bold tabular-nums text-foreground">{weekendPercent}%</span>
-                          <span className="text-xs text-muted-foreground">on weekends</span>
+          {/* Fixed commitments & category clusters */}
+          {patternsReady && (fixedSplit || clusters?.clusters?.length > 0) && (
+            <section className="space-y-3">
+              <SectionHeading
+                icon={Layers}
+                title="Commitments and category tiers"
+                subtitle="Separates recurring bills from flexible spend and groups similar categories"
+              />
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {fixedSplit && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                        <Repeat className="h-4 w-4 text-primary" aria-hidden="true" />
+                        Fixed vs flexible spending
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="grid grid-cols-3 gap-3 text-xs">
+                        <div className="rounded-lg bg-muted/35 p-3">
+                          <p className="text-muted-foreground">Fixed</p>
+                          <p className="kpi-number mt-1 text-sm font-semibold tabular-nums text-foreground">
+                            {formatINR(fixedSplit.fixed_monthly || 0, { compact: true })}
+                          </p>
                         </div>
-                        <Progress value={weekendPercent} className="h-2 mb-4" />
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <div className="text-[10.5px] text-muted-foreground mb-1">Weekday</div>
-                            <div className="text-sm font-semibold tabular-nums">{formatINR(weekendDays.weekday, { compact: true })}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10.5px] text-muted-foreground mb-1">Weekend</div>
-                            <div className="text-sm font-semibold tabular-nums">{formatINR(weekendDays.weekend, { compact: true })}</div>
-                          </div>
+                        <div className="rounded-lg bg-muted/35 p-3">
+                          <p className="text-muted-foreground">Flexible</p>
+                          <p className="kpi-number mt-1 text-sm font-semibold tabular-nums text-foreground">
+                            {formatINR(fixedSplit.discretionary_monthly || 0, { compact: true })}
+                          </p>
                         </div>
-                      </CardContent>
-                    </InsightCard>
-                  )}
+                        <div className="rounded-lg bg-muted/35 p-3">
+                          <p className="text-muted-foreground">Fixed share</p>
+                          <p className="kpi-number mt-1 text-sm font-semibold tabular-nums text-foreground">
+                            {fixedPct}%
+                          </p>
+                        </div>
+                      </div>
+                      <Progress value={fixedPct} className="h-2" />
 
-                  {/* Fixed vs Flexible */}
-                  {fixedSplit && (
-                    <InsightCard>
-                      <CardContent className="p-4">
-                        <div className="mb-3 text-xs font-semibold text-muted-foreground">Fixed vs flexible expenses</div>
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <div className="text-[10.5px] text-muted-foreground mb-1">Fixed</div>
-                              <div className="text-sm font-semibold tabular-nums">{formatINR(fixedSplit.fixed_monthly || 0, { compact: true })}</div>
+                      {hasCommitments ? (
+                        <div className="space-y-1.5">
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Detected recurring items
+                          </p>
+                          {recurringCategories.slice(0, 4).map((c: any) => (
+                            <div
+                              key={c.category}
+                              className="flex items-center justify-between rounded-lg bg-muted/25 px-3 py-2 text-xs"
+                            >
+                              <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: categoryColor(c.category) }}
+                                  aria-hidden="true"
+                                />
+                                {c.category}
+                              </span>
+                              <span className="font-mono tabular-nums text-muted-foreground">
+                                {formatINR(c.monthly_amount)}/mo
+                              </span>
                             </div>
-                            <div>
-                              <div className="text-[10.5px] text-muted-foreground mb-1">Flexible</div>
-                              <div className="text-sm font-semibold tabular-nums">{formatINR(fixedSplit.discretionary_monthly || 0, { compact: true })}</div>
+                          ))}
+                          {recurringSubs.slice(0, 3).map((s: any, idx: number) => (
+                            <div
+                              key={`${s.merchant || s.description}-${idx}`}
+                              className="flex items-center justify-between rounded-lg bg-muted/25 px-3 py-2 text-xs"
+                            >
+                              <span className="truncate font-medium text-foreground">
+                                {s.merchant || s.description}
+                              </span>
+                              <span className="font-mono tabular-nums text-muted-foreground">
+                                {formatINR(s.monthly_amount || s.amount || 0)}/mo
+                              </span>
                             </div>
-                            <div>
-                              <div className="text-[10.5px] text-muted-foreground mb-1">Fixed %</div>
-                              <div className="text-sm font-semibold tabular-nums">{Math.round((fixedSplit.fixed_share || 0) * 100)}%</div>
-                            </div>
-                          </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          No recurring commitments detected yet.
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
 
-                          {hasCommitments ? (
-                            <div className="mt-3 divide-y divide-border/50">
-                              {commitments?.categories?.slice(0, 3).map((c) => (
-                                <div key={c.category} className="flex items-center justify-between py-2 text-xs">
-                                  <span className="font-medium">{c.category}</span>
-                                  <span className="tabular-nums text-muted-foreground">
-                                    {formatINR(c.monthly_amount)}/mo
-                                  </span>
-                                </div>
+                {clusters?.clusters?.length > 0 && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">
+                        Category spend tiers (KMeans)
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {clusters.clusters.slice(0, 3).map((cluster: any, idx: number) => {
+                        const tierLabel =
+                          idx === 0 ? "High spend" : idx === 1 ? "Moderate spend" : "Low spend";
+                        const badgeVariant =
+                          idx === 0 ? "destructive" : idx === 1 ? "warning" : "secondary";
+                        return (
+                          <div
+                            key={cluster.cluster_id ?? idx}
+                            className="rounded-xl bg-muted/30 p-3.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <Badge variant={badgeVariant}>{tierLabel}</Badge>
+                              <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                                {formatINR(cluster.total_spending || 0, { compact: true })}
+                              </span>
+                            </div>
+                            <div className="mt-2.5 flex flex-wrap gap-1.5">
+                              {(cluster.categories || []).map((cat: string) => (
+                                <span
+                                  key={cat}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background px-2.5 py-1 text-xs text-foreground"
+                                >
+                                  <span
+                                    className="h-1.5 w-1.5 rounded-full"
+                                    style={{ backgroundColor: categoryColor(cat) }}
+                                    aria-hidden="true"
+                                  />
+                                  {cat}
+                                </span>
                               ))}
                             </div>
-                          ) : (
-                            <p className="text-xs text-muted-foreground mt-3">No recurring bills detected yet</p>
+                          </div>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Actionable recommendations */}
+          {recsReady && recommendationList.length > 0 && (
+            <section className="space-y-3">
+              <SectionHeading
+                icon={Lightbulb}
+                title="Ways to save"
+                subtitle="Targets focus on flexible categories, excluding fixed bills"
+              />
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {recommendationList.map((r: any, i: number) => {
+                  const priorityVariant =
+                    r.priority === "high"
+                      ? "destructive"
+                      : r.priority === "medium"
+                        ? "warning"
+                        : "success";
+                  return (
+                    <Card key={i}>
+                      <CardContent className="flex h-full flex-col justify-between gap-3 p-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <Badge variant={priorityVariant} className="capitalize">
+                              {r.priority}
+                            </Badge>
+                            <span className="font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                              Save {formatINR(r.potential_savings)}/mo
+                            </span>
+                          </div>
+                          <h3 className="mt-3 text-sm font-semibold text-foreground">
+                            {r.title}
+                          </h3>
+                          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground [text-wrap:pretty]">
+                            {r.description}
+                          </p>
+                        </div>
+                        <Link
+                          to="/transactions"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                        >
+                          Review transactions
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Anomalies */}
+          {anomaliesReady && (
+            <section className="space-y-3">
+              <SectionHeading
+                icon={ShieldAlert}
+                title="Unusual activity"
+                subtitle="Charges and category spikes that stand out from your typical spend"
+              />
+              <Card>
+                <CardContent className="divide-y divide-border/50 p-2">
+                  {anomalyItems.slice(0, 6).map((a: any, i: number) => (
+                    <div
+                      key={i}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-accent/40 sm:flex-nowrap"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-foreground">
+                            {ANOMALY_TYPE_LABEL[a.type] || "Unusual item"}
+                          </span>
+                          <Badge
+                            variant={a.severity === "high" ? "destructive" : "warning"}
+                            className="capitalize"
+                          >
+                            {a.severity}
+                          </Badge>
+                          {a.category && <Badge variant="outline">{a.category}</Badge>}
+                          {a.date && (
+                            <span className="text-xs text-muted-foreground">
+                              {formatDate(a.date)}
+                            </span>
                           )}
                         </div>
-                      </CardContent>
-                    </InsightCard>
-                  )}
-
-                  {/* Top Categories */}
-                  {clusters?.clusters?.length > 0 && (
-                    <InsightCard>
-                      <CardContent className="p-4">
-                        <div className="mb-3 text-xs font-semibold text-muted-foreground">Top spending categories</div>
-                        <div className="space-y-2">
-                          {clusters.clusters.slice(0, 3).map((c, i) => {
-                            const isHigh = i === 0;
-                            const isMedium = i === 1;
-                            const colorClass = isHigh ? "text-rose-500 bg-rose-500/10" : isMedium ? "text-amber-500 bg-amber-500/10" : "text-emerald-500 bg-emerald-500/10";
-                            return (
-                              <div key={i} className="flex items-center justify-between p-2 rounded-lg border border-border/50">
-                                <div className="flex items-center gap-2">
-                                  <span className={cn("flex h-6 w-6 items-center justify-center rounded-lg text-xs", colorClass)}>
-                                    {isHigh ? <TrendingUp className="h-3 w-3" /> : isMedium ? <BarChart3 className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                                  </span>
-                                  <span className="text-xs font-medium">{c.categories[0] || 'Category'}</span>
-                                </div>
-                                <span className="text-xs font-semibold tabular-nums">{formatINR(c.total_spending, { compact: true })}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </CardContent>
-                    </InsightCard>
-                  )}
-                </div>
-              </section>
-            )}
-
-            {/* Alerts */}
-            {anomaliesReady && (
-              <section>
-                <CardHeader className="px-0 pb-4">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <ShieldAlert className="h-5 w-5 text-primary" />
-                    Things to review
-                  </CardTitle>
-                </CardHeader>
-                <div className="space-y-3">
-                  {anomalyItems.slice(0, 5).map((a, i) => (
-                    <motion.div
-                      key={i}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.03 }}
-                    >
-                      <InsightCard className={cn(
-                        "flex items-start gap-3 p-4 transition-all hover:shadow-md",
-                        a.severity === "high" ? "border-rose-500/30 bg-rose-500/5" : "border-amber-500/30 bg-amber-500/5"
-                      )}>
-                        <span className={cn(
-                          "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-                          a.severity === "high"
-                            ? "border border-rose-500/30 bg-rose-500/15 text-rose-500"
-                            : "border border-amber-500/30 bg-amber-500/15 text-amber-500"
-                        )}>
-                          <AlertCircle className="h-4 w-4" />
+                        <p className="mt-1 text-xs text-muted-foreground [text-wrap:pretty]">
+                          {a.description}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className="kpi-number font-mono text-sm font-semibold tabular-nums text-foreground">
+                          {formatINR(a.amount || 0)}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
-                            <span className="text-xs font-semibold">{ANOMALY_TYPE_LABEL[a.type] || "Anomaly"}</span>
-                            <Badge variant={a.severity === "high" ? "destructive" : "warning"} className="text-[10.5px] capitalize">
-                              {a.severity}
-                            </Badge>
-                            <Badge variant="secondary" className="text-[10.5px]">{a.category}</Badge>
-                          </div>
-                          <p className="text-xs leading-relaxed text-muted-foreground">{a.description}</p>
-                        </div>
-                        <div className="shrink-0 text-right text-xs font-bold tabular-nums">{formatINR(a.amount)}</div>
-                      </InsightCard>
-                    </motion.div>
+                        <Link
+                          to="/transactions"
+                          className="text-xs font-medium text-primary hover:underline"
+                        >
+                          Inspect
+                        </Link>
+                      </div>
+                    </div>
                   ))}
-                </div>
-              </section>
-            )}
-          </>
-        )}
-      </div>
+                </CardContent>
+              </Card>
+            </section>
+          )}
+        </>
+      )}
 
       <QAChatWidget />
     </div>

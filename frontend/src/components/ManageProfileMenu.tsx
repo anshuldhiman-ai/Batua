@@ -2,17 +2,22 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  Check,
   ChevronRight,
+  Copy,
   History,
   KeyRound,
   LogOut,
+  Shield,
   UserRound,
   UserCircle2,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { useAuth } from "@/components/Auth";
+import { api } from "@/lib/utils-finance";
 import { cn } from "@/lib/utils";
 
 /**
@@ -89,8 +94,8 @@ function formatLoginTime(iso: string): string {
 
 interface ProfileWindowProps {
   reduce: boolean;
-  tab: "overview" | "password" | "username" | "history";
-  setTab: (t: "overview" | "password" | "username" | "history") => void;
+  tab: "overview" | "password" | "username" | "recovery" | "history";
+  setTab: (t: "overview" | "password" | "username" | "recovery" | "history") => void;
   initials: string;
   user: { username?: string; email?: string } | null;
   history: string[] | null;
@@ -105,12 +110,20 @@ interface ProfileWindowProps {
   unError: string | null;
   unSaving: boolean;
   unDone: boolean;
+  recoveryPassword: string;
+  recoveryCode: string;
+  recoveryBusy: boolean;
+  recoveryMessage: string | null;
+  recoveryCopied: boolean;
   setPwCurrent: (v: string) => void;
   setPwNew: (v: string) => void;
   setNewUsername: (v: string) => void;
   setUnPassword: (v: string) => void;
+  setRecoveryPassword: (v: string) => void;
   submitPassword: (e: React.FormEvent) => void;
   submitUsername: (e: React.FormEvent) => void;
+  createRecoveryCode: (e: React.FormEvent) => void;
+  copyRecoveryCode: () => void;
   close: () => void;
   logout: () => Promise<void>;
 }
@@ -138,12 +151,20 @@ function ProfileWindow(p: ProfileWindowProps) {
     unError,
     unSaving,
     unDone,
+    recoveryPassword,
+    recoveryCode,
+    recoveryBusy,
+    recoveryMessage,
+    recoveryCopied,
     setPwCurrent,
     setPwNew,
     setNewUsername,
     setUnPassword,
+    setRecoveryPassword,
     submitPassword,
     submitUsername,
+    createRecoveryCode,
+    copyRecoveryCode,
     close,
     logout,
   } = p;
@@ -221,6 +242,7 @@ function ProfileWindow(p: ProfileWindowProps) {
                 ["history", "Sign-in log", History],
                 ["password", "Password", KeyRound],
                 ["username", "Username", UserRound],
+                ["recovery", "Recovery", Shield],
               ] as const
             ).map(([key, label, Icon]) => (
               <button
@@ -275,7 +297,7 @@ function ProfileWindow(p: ProfileWindowProps) {
             </div>
             <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 ring-1 ring-inset ring-primary/15">
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Manage your password, username, and sign-in history from the sidebar.
+                Manage your password, username, recovery code, and sign-in history from the sidebar.
               </p>
             </div>
             <button
@@ -416,6 +438,67 @@ function ProfileWindow(p: ProfileWindowProps) {
             </button>
           </form>
         )}
+
+        {tab === "recovery" && (
+          <form onSubmit={createRecoveryCode} className="space-y-4">
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+              <h3 className="text-sm font-semibold text-foreground">Account recovery code</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground [text-wrap:pretty]">
+                Create a one-time code while signed in. A username alone cannot reset your vault password.
+              </p>
+            </div>
+            <Field
+              id="profile-recovery-password"
+              label="Current password"
+              type="password"
+              value={recoveryPassword}
+              onChange={setRecoveryPassword}
+              placeholder="Confirm your current password"
+              autoComplete="current-password"
+            />
+            <button
+              type="submit"
+              disabled={!recoveryPassword || recoveryBusy}
+              data-testid="profile-create-recovery-btn"
+              className="h-10 w-full rounded-xl bg-primary text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98]"
+            >
+              {recoveryBusy ? "Creating code…" : "Create recovery code"}
+            </button>
+            {recoveryMessage && (
+              <p className="text-xs leading-relaxed text-muted-foreground" role="status">
+                {recoveryMessage}
+              </p>
+            )}
+            {recoveryCode && (
+              <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-2">
+                <input
+                  readOnly
+                  value={recoveryCode}
+                  aria-label="Recovery code"
+                  data-testid="profile-recovery-code"
+                  className="h-9 min-w-0 flex-1 bg-transparent px-2 font-mono text-sm text-foreground focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={copyRecoveryCode}
+                  className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-[0.98]"
+                >
+                  {recoveryCopied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </form>
+        )}
           </div>
         </div>
         </motion.div>
@@ -442,7 +525,7 @@ export default function ManageProfileMenu({
 }) {
   const { user, logout, changePassword, changeUsername, loginHistory } = useAuth();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"overview" | "password" | "username" | "history">(
+  const [tab, setTab] = useState<"overview" | "password" | "username" | "recovery" | "history">(
     "overview"
   );
   const reduce = useReducedMotion();
@@ -460,6 +543,13 @@ export default function ManageProfileMenu({
   const [unError, setUnError] = useState<string | null>(null);
   const [unSaving, setUnSaving] = useState(false);
   const [unDone, setUnDone] = useState(false);
+
+  // Account recovery code (held in memory only, shown once after creation)
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
 
   // Login history
   const [history, setHistory] = useState<string[] | null>(null);
@@ -516,6 +606,45 @@ export default function ManageProfileMenu({
     setUnError(null);
     setPwDone(false);
     setUnDone(false);
+    setRecoveryPassword("");
+    setRecoveryCode("");
+    setRecoveryMessage(null);
+    setRecoveryCopied(false);
+  };
+
+  const createRecoveryCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryPassword || recoveryBusy) return;
+    setRecoveryBusy(true);
+    setRecoveryMessage(null);
+    setRecoveryCode("");
+    setRecoveryCopied(false);
+    try {
+      const { data: account } = await api.get("/auth/me");
+      const { data } = await api.post("/auth/recovery-token", {
+        username: account.username,
+        password: recoveryPassword,
+      });
+      setRecoveryCode(data.token);
+      setRecoveryPassword("");
+      setRecoveryMessage("Save this code somewhere private. It works once and expires in one year.");
+    } catch (err: any) {
+      setRecoveryMessage(err?.response?.data?.detail || "Could not create a recovery code.");
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const copyRecoveryCode = async () => {
+    if (!recoveryCode) return;
+    try {
+      await navigator.clipboard.writeText(recoveryCode);
+      setRecoveryCopied(true);
+      toast.success("Recovery code copied.");
+      window.setTimeout(() => setRecoveryCopied(false), 1600);
+    } catch {
+      toast.error("Could not copy the code. Select it and copy it manually.");
+    }
   };
 
   const submitPassword = async (e: React.FormEvent) => {
@@ -655,12 +784,20 @@ export default function ManageProfileMenu({
               unError={unError}
               unSaving={unSaving}
               unDone={unDone}
+              recoveryPassword={recoveryPassword}
+              recoveryCode={recoveryCode}
+              recoveryBusy={recoveryBusy}
+              recoveryMessage={recoveryMessage}
+              recoveryCopied={recoveryCopied}
               setPwCurrent={setPwCurrent}
               setPwNew={setPwNew}
               setNewUsername={setNewUsername}
               setUnPassword={setUnPassword}
+              setRecoveryPassword={setRecoveryPassword}
               submitPassword={submitPassword}
               submitUsername={submitUsername}
+              createRecoveryCode={createRecoveryCode}
+              copyRecoveryCode={copyRecoveryCode}
               close={close}
               logout={logout}
             />

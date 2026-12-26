@@ -5,7 +5,6 @@ import {
   Database,
   Download,
   UploadCloud,
-  Sparkles,
   Bot,
   Plus,
   Edit,
@@ -28,13 +27,14 @@ import {
   Settings2,
   Server,
   HelpCircle,
+  Mic,
+  Square,
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ThemeContext } from "@/App";
-import MicTest from "@/components/MicTest";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { CUSTOM_ACCENT } from "@/lib/themes";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -61,7 +61,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import UserGuide from "@/components/UserGuide";
 import { parseBackupFile } from "@/lib/backupValidation";
 import { Pill, Panel, PanelHeader, PanelContent, PanelFooter, MetricRow, metricValue, metricPct, formatUptime, MetricBar, useFade, ActionRow, EndpointRow } from "./settings/primitives";
-import { QA_MODES, TABS, ENDPOINTS, REPO_URL, SECURITY_FEATURES } from "./settings/constants";
+import { TABS, ENDPOINTS, REPO_URL, SECURITY_FEATURES } from "./settings/constants";
 import ShortcutsTab from "./settings/ShortcutsTab";
 import AppearanceTab from "./settings/AppearanceTab";
 import GeminiCard from "./settings/GeminiCard";
@@ -94,8 +94,16 @@ export default function Settings() {
   const [health, setHealth] = React.useState(null);
   const [lastSync, setLastSync] = React.useState(null);
   const [metrics, setMetrics] = React.useState(null);
-  const [qaMode, setQaMode] = useLocalStorage("batua-qa-mode", "hybrid");
   const [chatSessionId] = useLocalStorage("batua-chat-session-id", null);
+
+  // Browser microphone test state (uses Web Speech API directly — no local Whisper model).
+  const [micSupported] = React.useState(() =>
+    typeof window !== "undefined" &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+  );
+  const [micListening, setMicListening] = React.useState(false);
+  const [micTranscript, setMicTranscript] = React.useState("");
+  const micRecRef = React.useRef<any>(null);
 
   // Custom categories state
   const [categories, setCategories] = React.useState([]);
@@ -364,6 +372,58 @@ export default function Settings() {
       toast.error("Couldn't copy — select the key manually.");
     }
   };
+
+  const toggleBrowserMicTest = () => {
+    if (!micSupported) return;
+    if (micListening) {
+      micRecRef.current?.stop?.();
+      setMicListening(false);
+      return;
+    }
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+    const rec = new SpeechRecognition();
+    micRecRef.current = rec;
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.continuous = false;
+    setMicTranscript("");
+    rec.onstart = () => setMicListening(true);
+    rec.onresult = (event: any) => {
+      let text = "";
+      for (let i = 0; i < event.results.length; i++) {
+        text += event.results[i][0].transcript;
+      }
+      setMicTranscript(text.trim());
+    };
+    rec.onerror = (event: any) => {
+      const code = event?.error;
+      if (code && code !== "aborted") {
+        toast.error(
+          code === "not-allowed"
+            ? "Microphone permission denied. Allow it in your browser settings."
+            : "Voice test stopped. Check your microphone and connection."
+        );
+      }
+      setMicListening(false);
+    };
+    rec.onend = () => {
+      setMicListening(false);
+      micRecRef.current = null;
+    };
+    try {
+      rec.start();
+    } catch {
+      setMicListening(false);
+      toast.error("Could not start browser microphone.");
+    }
+  };
+
+  React.useEffect(() => {
+    return () => {
+      micRecRef.current?.abort?.();
+    };
+  }, []);
 
   const replaceKey = () => {
     setGeminiKey("");
@@ -686,62 +746,109 @@ export default function Settings() {
               <Panel>
                 <PanelHeader
                   icon={Bot}
-                  title="Insights mode"
-                  desc="How the AI Insights chat answers your questions."
+                  title="Finance Assistant"
+                  desc="Answers are computed directly from your stored transactions using deterministic analytics and pattern matching."
+                  right={<Pill tone="emerald" dot label="Rules engine" />}
                 />
-                <PanelContent>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {QA_MODES.map((mode) => {
-                      const active = qaMode === mode.id;
-                      const Icon = mode.icon;
-                      return (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          onClick={() => setQaMode(mode.id)}
-                          data-testid={`qa-mode-${mode.id}`}
-                          className={cn(
-                            "group flex flex-col items-start gap-2.5 rounded-xl border p-4 text-left transition-all duration-200",
-                            active
-                              ? "border-primary/40 bg-primary/5 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.15)]"
-                              : "border-border/60 hover:border-border hover:bg-muted/40"
-                          )}
-                        >
-                          <div className="flex w-full items-center justify-between">
-                            <span
-                              className={cn(
-                                "flex h-8 w-8 items-center justify-center rounded-lg transition-colors",
-                                active
-                                  ? "bg-primary/10 text-primary"
-                                  : "bg-muted text-muted-foreground"
-                              )}
-                            >
-                              <Icon className="h-4 w-4" />
-                            </span>
-                            {active && (
-                              <Badge variant="default" className="text-[10px]">
-                                Active
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="text-sm font-medium leading-snug">{mode.label}</div>
-                          <p className="text-xs leading-relaxed text-muted-foreground">{mode.desc}</p>
-                        </button>
-                      );
-                    })}
+                <PanelContent className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                      <p className="text-xs text-muted-foreground">Response engine</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        Built-in analytics &amp; rules
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Instant replies with verified numbers from your own ledger. No local LLM setup required.
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                      <p className="text-xs text-muted-foreground">Data privacy</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        Processed locally
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Chatbot questions stay on your device and do not call external models.
+                      </p>
+                    </div>
                   </div>
+                  <ActionRow
+                    icon={RotateCcw}
+                    title="Clear conversation memory"
+                    desc="Reset chat history and follow-up context for the finance assistant."
+                    buttonLabel="Clear chat"
+                    onAction={() => setChatClearOpen(true)}
+                  />
                 </PanelContent>
               </Panel>
 
-              <MicTest />
+              <Panel>
+                <PanelHeader
+                  icon={Mic}
+                  title="Browser voice input"
+                  desc="Voice entry uses your browser microphone directly via the Web Speech API."
+                  right={
+                    <Pill
+                      tone={micSupported ? "emerald" : "amber"}
+                      dot
+                      label={micSupported ? "Supported" : "Unavailable"}
+                    />
+                  }
+                />
+                <PanelContent className="space-y-4">
+                  {micSupported ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button
+                          type="button"
+                          onClick={toggleBrowserMicTest}
+                          variant={micListening ? "destructive" : "default"}
+                          size="sm"
+                          className="gap-2 active:scale-[0.98]"
+                        >
+                          {micListening ? (
+                            <>
+                              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                              Stop test
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                              Test microphone
+                            </>
+                          )}
+                        </Button>
+                        <span className="text-xs text-muted-foreground">
+                          {micListening
+                            ? "Listening… speak a sample transaction like “chai 20 upi”."
+                            : "Tap to confirm your browser microphone permission works."}
+                        </span>
+                      </div>
+                      <div className="rounded-xl border border-border/60 bg-muted/20 p-3 text-sm text-foreground">
+                        {micTranscript ? (
+                          <span>“{micTranscript}”</span>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Live transcript will appear here while speaking.
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      This browser does not support Web Speech recognition. Use Chrome or Edge for
+                      voice entry, or type transactions directly.
+                    </p>
+                  )}
+                </PanelContent>
+              </Panel>
             </div>
           )}
 
           {activeTab === "shortcuts" && <ShortcutsTab />}
 
           {activeTab === "system" && (
-            <div className="space-y-4">
-              <div className="grid gap-4 lg:grid-cols-12">
+            <div className="space-y-6">
+              <div className="grid gap-6 lg:grid-cols-12">
                 {/* ── Backend Connection — system health panel ── */}
                 <Panel className="lg:col-span-5">
                   <PanelHeader
@@ -775,7 +882,7 @@ export default function Settings() {
                       pillDot
                     />
                     <MetricRow
-                      icon={Sparkles}
+                      icon={Bot}
                       label="Gemini AI"
                       value={health ? (health.ai ? "Enabled" : "Rule-based") : "…"}
                       pill={health?.ai ? "violet" : connected ? "neutral" : "neutral"}
@@ -941,9 +1048,30 @@ export default function Settings() {
                     buttonDisabled={vacuuming}
                   />
                 </PanelContent>
+                <PanelFooter className="justify-between">
+                  <p className="text-xs text-muted-foreground">
+                    Account recovery codes have moved to your profile menu.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={REPO_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={buttonVariants({ variant: "ghost", size: "sm" })}
+                    >
+                      <Github className="h-4 w-4" /> GitHub
+                    </a>
+                    <Button variant="outline" size="sm" onClick={openDocs}>
+                      <BookOpen className="h-4 w-4" /> API docs
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={downloadBackup}>
+                      <Download className="h-4 w-4" /> Download backup
+                    </Button>
+                  </div>
+                </PanelFooter>
               </Panel>
 
-              {/* ── Security & System Information ── */}
+              {/* ── Security Summary ── */}
               <Panel>
                 <div className="grid gap-px overflow-hidden sm:grid-cols-2 lg:grid-cols-4">
                   {SECURITY_FEATURES.map((f) => {
@@ -963,39 +1091,6 @@ export default function Settings() {
                       </div>
                     );
                   })}
-                </div>
-              </Panel>
-
-              {/* ── Footer / help ── */}
-              <Panel>
-                <div className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted/60 text-muted-foreground ring-1 ring-inset ring-border/40">
-                      <BookOpen className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <div className="text-sm font-semibold">Explore Batua</div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Browse the API reference, or file an issue on GitHub.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={REPO_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={buttonVariants({ variant: "ghost", size: "sm" })}
-                    >
-                      <Github className="h-4 w-4" /> GitHub
-                    </a>
-                    <Button variant="outline" size="sm" onClick={openDocs}>
-                      <BookOpen className="h-4 w-4" /> API documentation
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={downloadBackup}>
-                      <Download className="h-4 w-4" /> Download backup
-                    </Button>
-                  </div>
                 </div>
               </Panel>
             </div>
@@ -1026,7 +1121,7 @@ export default function Settings() {
                     pillDot
                   />
                   <MetricRow
-                    icon={Sparkles}
+                    icon={Bot}
                     label="AI insights (Gemini)"
                     value={health ? (health.ai ? "Connected" : "Rule-based fallback") : "…"}
                     pill={health?.ai ? "violet" : connected ? "neutral" : "neutral"}
@@ -1074,13 +1169,13 @@ export default function Settings() {
               {/* Sample Portfolio Dataset */}
               <Panel>
                 <PanelHeader
-                  icon={Sparkles}
+                  icon={Database}
                   title="Sample Portfolio Dataset"
                   desc="Preload curated transactions, budgets, and goals to demonstrate full app capabilities."
                 />
                 <PanelContent className="space-y-1">
                   <ActionRow
-                    icon={Sparkles}
+                    icon={Database}
                     title="Seed Sample Portfolio Data"
                     desc="Populate account with 35+ realistic transactions across income, dining, groceries, tech, goals, and budgets. Ideal for demonstrations and recruiter walkthroughs."
                     buttonLabel={seeding ? "Seeding…" : "Seed Sample Data"}
