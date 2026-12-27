@@ -72,9 +72,9 @@ describe("LoginPage renders content", () => {
     expect(
       screen.getByRole("heading", { name: /take control of your money/i, level: 2 })
     ).toBeInTheDocument();
-    expect(screen.getByText(/keeps your data on your device/i)).toBeInTheDocument();
     // The three trust pillars under the headline.
-    expect(screen.getByText(/100% offline/i)).toBeInTheDocument();
-    expect(screen.getByText(/bank-grade security/i)).toBeInTheDocument();
+    expect(screen.getByText(/local-first/i)).toBeInTheDocument();
+    expect(screen.getByText(/offline ready/i)).toBeInTheDocument();
+    expect(screen.getByText(/vault security/i)).toBeInTheDocument();
   });
 });

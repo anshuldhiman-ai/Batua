@@ -86,9 +86,14 @@ describe("LoginPage", () => {
 
   it("rejects short usernames and passwords client-side", async () => {
     renderPage();
+    fireEvent.click(
+      screen.getByRole("button", { name: /create local account/i })
+    );
     fill("Username", "ab");
+    fill("Email", "valid@example.com");
     fill("Password", "123");
-    fireEvent.click(screen.getByRole("button", { name: /unlock batua/i }));
+    fill("Confirm password", "123");
+    fireEvent.click(screen.getByRole("button", { name: /create batua/i }));
     expect(api.post).not.toHaveBeenCalled();
     // Validation is inline on the fields, not a toast.
     await waitFor(() => {
@@ -96,7 +101,7 @@ describe("LoginPage", () => {
         screen.getByText(/username must be at least 3 characters/i)
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/password must be at least 4 characters/i)
+        screen.getByText(/password must be at least 12 characters/i)
       ).toBeInTheDocument();
     });
   });
@@ -128,20 +133,20 @@ describe("LoginPage", () => {
     );
     fill("Username", "anshuldhiman-ai");
     fill("Email", "anshuldhimanbadmosh2007@gmail.com");
-    fill("Password", "1947");
-    fill("Confirm password", "1947");
+    fill("Password", "BatuaPass1947!");
+    fill("Confirm password", "BatuaPass1947!");
     fireEvent.click(screen.getByRole("button", { name: /create batua/i }));
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith("/auth/register", {
         username: "anshuldhiman-ai",
         email: "anshuldhimanbadmosh2007@gmail.com",
-        password: "1947",
+        password: "BatuaPass1947!",
       });
     });
     // Followed by the login call to establish a session
     expect(api.post).toHaveBeenCalledWith("/auth/login", {
       username: "anshuldhiman-ai",
-      password: "1947",
+      password: "BatuaPass1947!",
     });
   });
 });
