@@ -28,7 +28,7 @@ vi.mock("@/components/AnimatedGlowBorder", () => ({
 }));
 
 vi.mock("@/components/ui/card", () => ({
-  Card: ({ children, ...props }) => <div {...props}>{children}</div>,
+  Card: ({ children, glow: _glow, ...props }: any) => <div {...props}>{children}</div>,
 }));
 
 vi.mock("@/components/ui/button", () => ({

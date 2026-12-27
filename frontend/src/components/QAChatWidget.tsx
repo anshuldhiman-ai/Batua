@@ -24,6 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { api, formatINR } from "@/lib/utils-finance";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { audioExtensionForMime, useVoiceCapture } from "@/hooks/useVoiceCapture";
 
 /**
  * Floating conversational assistant — a round launcher button (bottom-right)
@@ -204,137 +205,18 @@ export default function QAChatWidget() {
   // memory; generated once per browser via crypto.randomUUID().
   const [sessionId, setSessionId] = useLocalStorage("batua-chat-session-id", null);
 
-  // Voice input (browser Web Speech API with automatic Gemini audio fallback)
-  const [recording, setRecording] = React.useState(false);
-  const [recordingMode, setRecordingMode] = React.useState<"browser" | "gemini">("browser");
   const [transcribing, setTranscribing] = React.useState(false);
-  const [supported, setSupported] = React.useState(true);
-  const [interim, setInterim] = React.useState("");
-  const recognitionRef = React.useRef(null);
-  const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = React.useRef<MediaStream | null>(null);
-  const audioChunksRef = React.useRef<Blob[]>([]);
-  const geminiAvailableRef = React.useRef(false);
-  const speechBlockedRef = React.useRef(false);
-  const discardRecordingRef = React.useRef(false);
-
-  // Audio visualizer state
-  const [micVolume, setMicVolume] = React.useState(0);
-  const audioContextRef = React.useRef(null);
-  const analyserRef = React.useRef(null);
-  const animationFrameRef = React.useRef(null);
-  const visualStreamRef = React.useRef(null);
-
-  const startAudioAnalysis = (stream) => {
-    try {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      const audioContext = new AudioContextClass();
-      const source = audioContext.createMediaStreamSource(stream);
-      const analyser = audioContext.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-
-      audioContextRef.current = audioContext;
-      analyserRef.current = analyser;
-
-      const bufferLength = analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
-
-      const checkVolume = () => {
-        if (!analyserRef.current) return;
-        analyser.getByteFrequencyData(dataArray);
-        let sum = 0;
-        let count = 0;
-        // Focus on lower/middle human speech frequencies
-        for (let i = 2; i < bufferLength - 10; i++) {
-          sum += dataArray[i];
-          count++;
-        }
-        const average = count > 0 ? sum / count : 0;
-        // Scale and amplify slightly for UI responsiveness
-        const volume = Math.min(100, Math.round((average / 140) * 100));
-        setMicVolume(volume);
-        animationFrameRef.current = requestAnimationFrame(checkVolume);
-      };
-
-      checkVolume();
-    } catch (e) {
-      console.warn("Audio analysis failed", e);
-    }
-  };
-
-  const stopAudioAnalysis = () => {
-    if (animationFrameRef.current) {
-      cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = null;
-    }
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {});
-      audioContextRef.current = null;
-    }
-    analyserRef.current = null;
-    setMicVolume(0);
-    if (visualStreamRef.current) {
-      visualStreamRef.current.getTracks().forEach((t) => t.stop());
-      visualStreamRef.current = null;
-    }
-  };
 
   const scrollRef = React.useRef(null);
   const inputRef = React.useRef(null);
   const [atBottom, setAtBottom] = React.useState(true);
 
-  const releaseMediaStream = () => {
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
-    }
-  };
-
   React.useEffect(() => {
-    let active = true;
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    const hasSpeech = Boolean(SpeechRecognition);
-    const hasRecorder =
-      typeof MediaRecorder !== "undefined" &&
-      typeof navigator !== "undefined" &&
-      Boolean(navigator.mediaDevices?.getUserMedia);
-    if (!hasSpeech) setSupported(false);
-
-    api.get("/transcribe/status")
-      .then((res) => {
-        if (!active) return;
-        const ok = Boolean(res?.data?.gemini_available || res?.data?.whisper_available);
-        geminiAvailableRef.current = ok;
-        if (!hasSpeech && hasRecorder && ok) setSupported(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        geminiAvailableRef.current = false;
-      });
-
     api.get("/ml/qa/suggestions")
       .then((r) => setSuggestions(r.data?.suggestions || []))
       .catch(() => setSuggestions([]));
 
     if (!sessionId) setSessionId(crypto.randomUUID());
-
-    return () => {
-      active = false;
-      discardRecordingRef.current = true;
-      recognitionRef.current?.abort?.();
-      recognitionRef.current = null;
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-        try {
-          mediaRecorderRef.current.stop();
-        } catch {
-          /* already stopped */
-        }
-      }
-      mediaRecorderRef.current = null;
-      releaseMediaStream();
-      stopAudioAnalysis();
-    };
   }, []);
 
   // Refresh Gemini status when the chat opens so saving a key in Settings
@@ -454,40 +336,14 @@ export default function QAChatWidget() {
     toast.success("Conversation cleared");
   };
 
-  /* ── Browser Speech API recording (+ Gemini audio fallback) ────────── */
-  const canRecordAudio = () =>
-    typeof MediaRecorder !== "undefined" &&
-    typeof navigator !== "undefined" &&
-    Boolean(navigator.mediaDevices?.getUserMedia);
-
-  const pickAudioMimeType = () => {
-    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
-      return "";
-    }
-    const candidates = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/ogg;codecs=opus",
-      "audio/mp4",
-    ];
-    return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || "";
-  };
-
-  const audioExtForMime = (mime: string) => {
-    if (mime.includes("ogg")) return "ogg";
-    if (mime.includes("mp4")) return "m4a";
-    if (mime.includes("wav")) return "wav";
-    if (mime.includes("mpeg") || mime.includes("mp3")) return "mp3";
-    return "webm";
-  };
-
+  /* ── Voice capture via shared hook (Web Speech + Gemini fallback) ──── */
   const transcribeBlob = async (blob: Blob) => {
     if (!blob || blob.size < 300) {
       toast.error("Didn't catch any audio. Please speak a little longer and try again.");
       return;
     }
     const formData = new FormData();
-    formData.append("file", blob, `voice.${audioExtForMime(blob.type || "")}`);
+    formData.append("file", blob, `voice.${audioExtensionForMime(blob.type || "")}`);
     setTranscribing(true);
     try {
       const { data } = await api.post("/transcribe", formData);
@@ -511,209 +367,22 @@ export default function QAChatWidget() {
     }
   };
 
-  const startGeminiRecording = async () => {
-    if (!canRecordAudio()) {
-      toast.error("Audio recording is not supported in this browser.");
-      return;
-    }
-    discardRecordingRef.current = false;
-    audioChunksRef.current = [];
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-      });
-      if (discardRecordingRef.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      mediaStreamRef.current = stream;
-      const mimeType = pickAudioMimeType();
-      const recorderOpts: MediaRecorderOptions = mimeType
-        ? { mimeType, audioBitsPerSecond: 32000 }
-        : { audioBitsPerSecond: 32000 };
-      const recorder = new MediaRecorder(stream, recorderOpts);
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-      recorder.onerror = () => {
-        mediaRecorderRef.current = null;
-        audioChunksRef.current = [];
-        releaseMediaStream();
-        setRecording(false);
-        setRecordingMode("browser");
-        setInterim("");
-        toast.error("Could not record audio. Please try again.");
-      };
-      recorder.onstop = () => {
-        const shouldDiscard = discardRecordingRef.current;
-        const chunks = audioChunksRef.current;
-        audioChunksRef.current = [];
-        const finalType = recorder.mimeType || mimeType || "audio/webm";
-        mediaRecorderRef.current = null;
-        releaseMediaStream();
-        setRecording(false);
-        setRecordingMode("browser");
-        setInterim("");
-        stopAudioAnalysis();
-        if (shouldDiscard) return;
-        const blob = new Blob(chunks, { type: finalType });
-        void transcribeBlob(blob);
-      };
-
-      recorder.start();
-      setRecordingMode("gemini");
-      setRecording(true);
-      setInterim("Recording with Gemini…");
-    } catch (err: any) {
-      mediaRecorderRef.current = null;
-      audioChunksRef.current = [];
-      releaseMediaStream();
-      setRecording(false);
-      setRecordingMode("browser");
-      setInterim("");
-      const name = err?.name || "";
-      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        toast.error("Microphone permission denied. Allow it in your browser settings.");
-      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-        toast.error("No working microphone was detected.");
-      } else {
-        toast.error("Could not start microphone recording. Please try again.");
-      }
-    }
-  };
-
-  const latestInterimRef = React.useRef("");
-  const startBrowserRecording = () => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      toast.error("Browser speech recognition is not supported here. Use Chrome or Edge.");
-      return;
-    }
-    const recognition = new SpeechRecognition();
-    recognitionRef.current = recognition;
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = "en-IN";
-    recognition.maxAlternatives = 1;
-    latestInterimRef.current = "";
-
-    recognition.onstart = () => {
-      setRecordingMode("browser");
-      setRecording(true);
-      setInterim("Listening…");
-    };
-    recognition.onresult = (event) => {
-      let finalText = "";
-      let interimText = "";
-      for (let i = 0; i < event.results.length; i++) {
-        const res = event.results[i];
-        const part = res[0]?.transcript || "";
-        if (res.isFinal) finalText += `${part} `;
-        else interimText += `${part} `;
-      }
-      const combined = `${finalText}${interimText}`.trim();
-      if (combined) {
-        latestInterimRef.current = combined;
-        setInterim(combined);
-      }
-      if (finalText.trim()) {
-        const transcript = finalText.trim();
-        latestInterimRef.current = "";
-        setInterim("");
-        setInput(transcript);
-        toast.success(`Heard: "${transcript}"`, { duration: 1800 });
-        submit(transcript);
-      }
-    };
-    recognition.onerror = (e) => {
-      const code = e.error || "unknown";
-      const blockedByBrowser = code === "network" || code === "service-not-allowed";
-      if (blockedByBrowser && !latestInterimRef.current.trim() && geminiAvailableRef.current && canRecordAudio()) {
-        speechBlockedRef.current = true;
-        recognitionRef.current = null;
-        toast.message("Browser speech blocked. Recording with Gemini, tap the mic to stop.", { duration: 3000 });
-        void startGeminiRecording();
-        return;
-      }
-      const messages = {
-        "not-allowed": "Microphone permission denied. Allow it in your browser settings.",
-        "service-not-allowed": "Speech service blocked. Add a Gemini API key in Settings → System to enable voice fallback, or use Chrome or Edge.",
-        "no-speech": "Didn't catch any speech — tap the mic and speak clearly.",
-        "audio-capture": "No working microphone was detected.",
-        "network": "This browser blocked or could not reach its cloud speech service (common in Brave, WebViews, or behind a VPN/ad-blocker). Add a Gemini API key in Settings → System for automatic voice fallback.",
-        "aborted": "",
-      };
-      const msg = messages[code] || `Voice input error (${code})`;
-      if (msg) toast.error(msg, { duration: 4500 });
-      setRecording(false);
-      setRecordingMode("browser");
-      setInterim("");
-      latestInterimRef.current = "";
-      stopAudioAnalysis();
-    };
-    recognition.onend = () => {
-      const leftover = latestInterimRef.current.trim();
-      latestInterimRef.current = "";
-      if (leftover) {
-        setInput(leftover);
-        toast.success(`Heard: "${leftover}"`, { duration: 1800 });
-        submit(leftover);
-      }
-      setRecording(false);
-      setInterim("");
-      recognitionRef.current = null;
-      stopAudioAnalysis();
-    };
-
-    try {
-      // Start synchronously inside click handler with no competing getUserMedia stream.
-      recognition.start();
-      setRecordingMode("browser");
-      setRecording(true);
-      setInterim("Listening…");
-    } catch (err) {
-      console.error(err);
-      toast.error("Could not start voice input. Please try again.");
-      setRecording(false);
-      setInterim("");
-      recognitionRef.current = null;
-      stopAudioAnalysis();
-    }
-  };
-
-  const stopBrowserRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-      return;
-    }
-    recognitionRef.current?.stop?.();
-    setRecording(false);
-    setInterim("");
-  };
-
-  const toggleRecording = () => {
-    if (!supported) {
-      toast.error("Voice input requires Chrome or Edge, or a Gemini API key in Settings → System.");
-      return;
-    }
-
-    if (recording) {
-      stopBrowserRecording();
-      return;
-    }
-
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if ((!SpeechRecognition || speechBlockedRef.current) && geminiAvailableRef.current && canRecordAudio()) {
-      void startGeminiRecording();
-      return;
-    }
-
-    startBrowserRecording();
-  };
+  const {
+    supported,
+    recording,
+    recordingMode,
+    interim,
+    elapsedLabel,
+    toggleRecording,
+  } = useVoiceCapture({
+    onTranscript: (transcript) => {
+      setInput(transcript);
+      submit(transcript);
+    },
+    onAudioBlob: (blob) => {
+      void transcribeBlob(blob);
+    },
+  });
 
   const starters = (suggestions.length ? suggestions : FALLBACK_STARTERS).slice(0, 4);
   const composerValue = recording && interim ? interim : input;
@@ -933,6 +602,11 @@ export default function QAChatWidget() {
                 aria-label="Message"
                 className="max-h-[116px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:opacity-60"
               />
+              {recording && (
+                <span className="mb-1.5 shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-destructive tabular-nums">
+                  {elapsedLabel}
+                </span>
+              )}
               {supported && (
                 <button
                   type="button"
@@ -941,9 +615,9 @@ export default function QAChatWidget() {
                   aria-pressed={recording}
                   aria-label={recording ? "Stop voice input" : "Start voice input"}
                   className={cn(
-                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-[0.98]",
                     recording
-                      ? "animate-pulse bg-red-500 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]"
+                      ? "animate-pulse bg-destructive text-destructive-foreground"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                   )}
                   title={recording ? "Tap to stop" : "Tap to ask with voice"}
