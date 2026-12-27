@@ -39,11 +39,16 @@ logo*.png
 .claude/
 .agents/
 scratch/
+*.skill
+SKILL.md
 
-# AI / project docs (not for the repo)
+# AI / project / security docs (not for the repo)
 CLAUDE.md
+AGENTS.md
 TASK.md
 AUDIT.md
+AUDIT-REPORT.md
+Pre-Launch-Security-Audit*.pdf
 
 # Android / Capacitor (mobile APK build)
 frontend/android/
