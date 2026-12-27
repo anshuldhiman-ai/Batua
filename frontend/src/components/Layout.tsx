@@ -349,6 +349,8 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
     items: [],
     total: 0,
   });
+  const [selectedCategory, setSelectedCategory] = useState<string>("");
+  const [availableCategories, setAvailableCategories] = useState<string[]>([]);
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   // Keyboard-only active index (-1 when using pointer so mouseover causes zero re-renders).
@@ -357,6 +359,8 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
   const closeOverlay = React.useCallback(() => {
     isOpenRef.current = false;
     setSelectedTxn(null);
+    setSelectedCategory("");
+    setAvailableCategories([]);
     setKeyboardIndex(-1);
     closeNavSearch();
   }, []);
@@ -367,6 +371,8 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
       queryRef.current = "";
       setOverlayQuery("");
       setSelectedTxn(null);
+      setSelectedCategory("");
+      setAvailableCategories([]);
       setSearchResults({ items: [], total: 0 });
       setSearchError(null);
       setKeyboardIndex(-1);
@@ -454,6 +460,8 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
     const q = debounced.trim();
     if (!isOpen || !isSearchPage || !q) {
       setSearchResults({ items: [], total: 0 });
+      setSelectedCategory("");
+      setAvailableCategories([]);
       setIsSearchLoading(false);
       setSearchError(null);
       setKeyboardIndex(-1);
@@ -463,15 +471,21 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
     let cancelled = false;
     setIsSearchLoading(true);
     setSearchError(null);
+    const params: Record<string, string | number> = { search: q, page_size: 8 };
+    if (selectedCategory) params.category = selectedCategory;
     api
-      .get("/transactions", {
-        params: { search: q, page_size: 8 },
-      })
+      .get("/transactions", { params })
       .then((res) => {
         if (cancelled) return;
-        const list = res.data?.items || (Array.isArray(res.data) ? res.data : []);
+        const list: SearchTxnItem[] = res.data?.items || (Array.isArray(res.data) ? res.data : []);
         const tot = res.data?.total ?? list.length;
         setSearchResults({ items: list, total: tot });
+        if (!selectedCategory) {
+          const cats = Array.from(
+            new Set(list.map((t) => (t.category || "").trim()).filter(Boolean))
+          ).slice(0, 6);
+          setAvailableCategories(cats);
+        }
         setKeyboardIndex(-1);
       })
       .catch(() => {
@@ -488,7 +502,7 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [debounced, isOpen, isSearchPage]);
+  }, [debounced, isOpen, isSearchPage, selectedCategory]);
 
   const handleOpenSummary = React.useCallback((txn: SearchTxnItem) => {
     setSelectedTxn(txn);
@@ -520,6 +534,7 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
     queryRef.current = next;
     setOverlayQuery(next);
     setSelectedTxn(null);
+    setSelectedCategory("");
     setKeyboardIndex(-1);
     if (!next.trim() && getNavSearch()) {
       setNavSearch("");
@@ -530,6 +545,8 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
     queryRef.current = "";
     setOverlayQuery("");
     setSelectedTxn(null);
+    setSelectedCategory("");
+    setAvailableCategories([]);
     setSearchResults({ items: [], total: 0 });
     setSearchError(null);
     setKeyboardIndex(-1);
@@ -788,14 +805,69 @@ function ExpandedSearchOverlay({ splashVisible }: { splashVisible?: boolean }) {
                   transition={{ duration: reduce ? 0.12 : 0.2, ease: SEARCH_EASE }}
                   className="px-2 pb-2"
                 >
-                  {/* Clean subtle subheader */}
-                  <div className="flex items-center justify-between rounded-lg bg-muted/35 px-3 py-2 text-xs font-medium text-muted-foreground">
+                  {/* Clean subtle subheader + compact category filter chips */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/35 px-3 py-2 text-xs font-medium text-muted-foreground">
                     <span>
                       {total > 0
                         ? `${total} matching transaction${total === 1 ? "" : "s"}`
                         : "Matching transactions"}
                     </span>
+                    {selectedCategory && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory("")}
+                        className="cursor-pointer text-xs font-medium text-primary transition-opacity hover:opacity-80 active:scale-[0.98]"
+                      >
+                        Reset filter
+                      </button>
+                    )}
                   </div>
+
+                  {availableCategories.length > 1 && (
+                    <div
+                      role="group"
+                      aria-label="Filter search by category"
+                      className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory("")}
+                        aria-pressed={!selectedCategory}
+                        className={cn(
+                          "shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-150 ease-decel active:scale-[0.98]",
+                          !selectedCategory
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted/50 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        )}
+                      >
+                        All
+                      </button>
+                      {availableCategories.map((cat) => {
+                        const active = selectedCategory === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setSelectedCategory(active ? "" : cat)}
+                            aria-pressed={active}
+                            className={cn(
+                              "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-150 ease-decel active:scale-[0.98]",
+                              active
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted/50 text-muted-foreground hover:bg-accent hover:text-foreground"
+                            )}
+                          >
+                            <span
+                              className={cn("h-1.5 w-1.5 rounded-full", active && "bg-primary-foreground")}
+                              style={active ? undefined : { backgroundColor: categoryColor(cat) }}
+                              aria-hidden="true"
+                            />
+                            <span>{cat}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Body */}
                   {isSearchLoading ? (

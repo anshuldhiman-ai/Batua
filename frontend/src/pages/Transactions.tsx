@@ -586,11 +586,22 @@ export default function Transactions() {
   };
 
   // Re-insert deleted rows (new ids — content is what matters). Powers the
-  // "Undo" action on delete toasts.
+  // "Undo" action on delete toasts. Strip server-managed keys before posting.
   const restoreTxns = async (txns) => {
     try {
-      await api.post("/transactions/bulk", { items: txns });
-      toast.success(txns.length === 1 ? "Transaction restored" : `Restored ${txns.length} transactions`);
+      const clean = txns.map((t) => ({
+        date: t.date,
+        description: t.description,
+        amount: t.amount,
+        category: t.category || "Other",
+        payment_method: t.payment_method || "",
+        quantity: t.quantity || 1,
+        price: t.price,
+        price_text: t.price_text || "",
+        notes: t.notes || "",
+      }));
+      await api.post("/transactions/bulk", { items: clean });
+      toast.success(clean.length === 1 ? "Transaction restored" : `Restored ${clean.length} transactions`);
       invalidateAll();
     } catch (e) {
       toast.error("Restore failed");
@@ -628,8 +639,10 @@ export default function Transactions() {
       setDeleteRequest(null);
       invalidateAll();
       toast.success(
-        isBulk ? `Deleted ${ids.length} transactions` : "Deleted",
-        canUndo ? { action: { label: "Undo", onClick: () => restoreTxns(captured) } } : undefined
+        isBulk ? `Deleted ${ids.length} transactions` : "Transaction deleted",
+        canUndo
+          ? { duration: 7000, action: { label: "Undo", onClick: () => restoreTxns(captured) } }
+          : undefined
       );
     } catch (e) {
       toast.error(isBulk ? "Bulk delete failed" : "Delete failed");
