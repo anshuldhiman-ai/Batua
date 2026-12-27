@@ -126,6 +126,10 @@ export default function Settings() {
 
   // Gemini API key management
   const [geminiKey, setGeminiKey] = React.useState("");
+  const [removingKey, setRemovingKey] = React.useState(false);
+  const [geminiModels, setGeminiModels] = React.useState([]);
+  const [geminiModel, setGeminiModel] = React.useState("");
+  const [savingModel, setSavingModel] = React.useState(false);
   const [savingKey, setSavingKey] = React.useState(false);
   const [testingKey, setTestingKey] = React.useState(false);
   const [keyMsg, setKeyMsg] = React.useState(null);
@@ -280,6 +284,48 @@ export default function Settings() {
       fetchDbHealth();
     }
   }, [activeTab, fetchDbHealth]);
+
+  React.useEffect(() => {
+    api
+      .get("/settings/gemini-key")
+      .then((r) => {
+        if (r.data?.model) setGeminiModel(r.data.model);
+        if (Array.isArray(r.data?.models)) setGeminiModels(r.data.models);
+      })
+      .catch(() => {});
+  }, []);
+
+  const selectGeminiModel = async (modelId: string) => {
+    if (!modelId || modelId === geminiModel) return;
+    setSavingModel(true);
+    try {
+      const { data } = await api.put("/settings/gemini-model", { model: modelId });
+      setGeminiModel(data?.model || modelId);
+      setHealth((h) => (h ? { ...h, ai_model: data?.model || modelId } : h));
+      toast.success(`Switched Gemini model to ${modelId}`);
+    } catch {
+      toast.error("Could not switch Gemini model");
+    } finally {
+      setSavingModel(false);
+    }
+  };
+
+  const removeGeminiKey = async () => {
+    setRemovingKey(true);
+    setKeyMsg(null);
+    try {
+      await api.delete("/settings/gemini-key");
+      setGeminiKey("");
+      setHealth((h) => (h ? { ...h, ai: false } : h));
+      setKeyMsg({ type: "ok", text: "Key removed. Batua is back in local rules mode." });
+      toast.success("Gemini API key removed");
+    } catch {
+      setKeyMsg({ type: "error", text: "Could not remove the saved key." });
+      toast.error("Could not remove the saved key.");
+    } finally {
+      setRemovingKey(false);
+    }
+  };
 
   /* ── Gemini key ── */
 
@@ -1002,12 +1048,18 @@ export default function Settings() {
                 setShowKey={setShowKey}
                 savingKey={savingKey}
                 testingKey={testingKey}
+                removingKey={removingKey}
                 keyMsg={keyMsg}
                 copied={copied}
+                models={geminiModels}
+                activeModel={geminiModel}
+                savingModel={savingModel}
+                onSelectModel={selectGeminiModel}
                 onSave={saveGeminiKey}
                 onTest={testConnection}
                 onCopy={copyKey}
                 onReplace={replaceKey}
+                onRemove={removeGeminiKey}
               />
 
               {/* ── Database Storage & Maintenance ── */}

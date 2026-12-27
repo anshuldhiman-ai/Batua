@@ -9,6 +9,7 @@ import {
   Zap,
   Loader2,
   KeyRound,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,14 +24,28 @@ export default function GeminiCard({
   setShowKey,
   savingKey,
   testingKey,
+  removingKey,
   keyMsg,
   copied,
+  models,
+  activeModel,
+  savingModel,
+  onSelectModel,
   onSave,
   onTest,
   onCopy,
   onReplace,
+  onRemove,
 }: any) {
   const aiEnabled = Boolean(health?.ai);
+  const currentModel = activeModel || health?.ai_model || "gemini-3.8-flash";
+  const modelList =
+    Array.isArray(models) && models.length > 0
+      ? models
+      : [
+          { id: "gemini-3.8-flash", label: "3.8 Flash", desc: "Best quality" },
+          { id: "gemini-3.5-flash-lite", label: "3.5 Flash-Lite", desc: "Fastest" },
+        ];
 
   return (
     <Panel className="p-4 sm:p-5">
@@ -129,16 +144,66 @@ export default function GeminiCard({
             {testingKey ? "Testing…" : "Test"}
           </Button>
           {aiEnabled && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onReplace}
-              aria-label="Replace Gemini key"
-              className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onReplace}
+                aria-label="Replace Gemini key"
+                title="Replace key"
+                className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onRemove}
+                disabled={removingKey}
+                aria-label="Remove Gemini key"
+                title="Remove saved key"
+                className="h-9 w-9 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:scale-[0.98]"
+              >
+                {removingKey ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </Button>
+            </>
           )}
+        </div>
+      </div>
+
+      {/* Compact model picker */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">Model</span>
+        <div
+          role="group"
+          aria-label="Gemini model"
+          className="inline-flex rounded-lg bg-muted/60 p-0.5 ring-1 ring-inset ring-border/40"
+        >
+          {modelList.map((m: { id: string; label: string; desc?: string }) => {
+            const active = currentModel === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                disabled={savingModel}
+                onClick={() => onSelectModel?.(m.id)}
+                title={m.desc || m.id}
+                aria-pressed={active}
+                className={cn(
+                  "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 ease-decel active:scale-[0.98] disabled:opacity-50",
+                  active
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {m.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

@@ -34,6 +34,20 @@ _API_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
 _MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 _API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
+AVAILABLE_MODELS: tuple[dict[str, str], ...] = (
+    {
+        "id": "gemini-3.8-flash",
+        "label": "3.8 Flash",
+        "desc": "Best quality for chat & receipts",
+    },
+    {
+        "id": "gemini-3.5-flash-lite",
+        "label": "3.5 Flash-Lite",
+        "desc": "Fastest for voice & quick replies",
+    },
+)
+_ALLOWED_MODEL_IDS = {m["id"] for m in AVAILABLE_MODELS}
+
 # Circuit breaker to prevent hanging requests when Gemini API is down or unreachable
 _circuit_broken: bool = False
 _last_failure_time: float = 0.0
@@ -63,6 +77,56 @@ def is_enabled() -> bool:
 def model_name() -> str:
     """The Gemini model currently configured (for display in Settings)."""
     return _MODEL
+
+
+def available_models() -> list[dict[str, str]]:
+    """Models exposed in the Settings model picker."""
+    return [dict(m) for m in AVAILABLE_MODELS]
+
+
+def _persist_env(name: str, value: str) -> None:
+    """Persist a single ``NAME=value`` entry into ``backend/.env``."""
+    try:
+        env_path = Path(__file__).resolve().parent.parent / ".env"
+        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+        out: list[str] = []
+        replaced = False
+        prefix = f"{name}="
+        for line in lines:
+            if line.strip().startswith(prefix):
+                out.append(f"{prefix}{value}")
+                replaced = True
+            else:
+                out.append(line)
+        if not replaced:
+            out.append(f"{prefix}{value}")
+        env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    except Exception:
+        logger.warning("Could not persist %s to .env", name, exc_info=True)
+
+
+def set_model(model: str) -> str:
+    """Switch the active Gemini model at runtime and persist to ``.env``."""
+    global _MODEL, _circuit_broken, _consecutive_failures
+    chosen = (model or "").strip()
+    if chosen not in _ALLOWED_MODEL_IDS:
+        raise ValueError(f"Unsupported model '{chosen}'.")
+    _MODEL = chosen
+    os.environ["GEMINI_MODEL"] = chosen
+    _circuit_broken = False
+    _consecutive_failures = 0
+    _persist_env("GEMINI_MODEL", chosen)
+    return _MODEL
+
+
+def clear_api_key() -> None:
+    """Clear the Gemini API key in memory and ``.env``."""
+    global _API_KEY, _circuit_broken, _consecutive_failures
+    _API_KEY = ""
+    os.environ["GOOGLE_API_KEY"] = ""
+    _circuit_broken = False
+    _consecutive_failures = 0
+    _persist_env("GOOGLE_API_KEY", "")
 
 
 def fast_thinking_config(model: str | None = None) -> dict | None:
@@ -140,29 +204,15 @@ def set_api_key(key: str) -> None:
     """Update the Gemini API key at runtime.
 
     Reflects immediately in this process (module var + ``os.environ``) and is
-    persisted to the project-root ``.env`` so it survives a restart.
+    persisted to ``backend/.env`` so it survives a restart.
     """
-    global _API_KEY
+    global _API_KEY, _circuit_broken, _consecutive_failures
     key = (key or "").strip()
     _API_KEY = key
     os.environ["GOOGLE_API_KEY"] = key
-    try:
-        env_path = Path(__file__).resolve().parent.parent / ".env"
-        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-        out: list[str] = []
-        replaced = False
-        prefix = "GOOGLE_API_KEY="
-        for line in lines:
-            if line.strip().startswith(prefix):
-                out.append(f"{prefix}{key}")
-                replaced = True
-            else:
-                out.append(line)
-        if not replaced:
-            out.append(f"{prefix}{key}")
-        env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
-    except Exception:
-        logger.warning("Could not persist GOOGLE_API_KEY to .env", exc_info=True)
+    _circuit_broken = False
+    _consecutive_failures = 0
+    _persist_env("GOOGLE_API_KEY", key)
 
 
 def _post(path: str, payload: dict, timeout: float = 4.0) -> dict | None:

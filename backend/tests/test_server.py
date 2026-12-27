@@ -157,6 +157,29 @@ def test_gemini_transcribe_uses_thinking_level_for_gemini_3():
     assert captured["payload"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
 
 
+def test_gemini_model_picker_and_clear_key(client):
+    with patch("ai._persist_env"):
+        status = client.get("/api/settings/gemini-key")
+        assert status.status_code == 200
+        ids = [m["id"] for m in status.json()["models"]]
+        assert "gemini-3.8-flash" in ids
+        assert "gemini-3.5-flash-lite" in ids
+
+        bad = client.put("/api/settings/gemini-model", json={"model": "unknown-model"})
+        assert bad.status_code == 400
+
+        ok = client.put("/api/settings/gemini-model", json={"model": "gemini-3.5-flash-lite"})
+        assert ok.status_code == 200
+        assert ok.json()["model"] == "gemini-3.5-flash-lite"
+
+        # Restore default cleanly
+        client.put("/api/settings/gemini-model", json={"model": "gemini-3.8-flash"})
+
+        cleared = client.delete("/api/settings/gemini-key")
+        assert cleared.status_code == 200
+        assert cleared.json()["configured"] is False
+
+
 def test_transcribe_route_empty_audio(client):
     with patch("transcribe.is_enabled", return_value=True):
         response = client.post(
@@ -379,7 +402,9 @@ def test_gemini_key_setting_route(client):
     with patch("ai.is_enabled", return_value=False):
         r = client.get("/api/settings/gemini-key")
         assert r.status_code == 200
-        assert r.json() == {"configured": False}
+        assert r.json()["configured"] is False
+        assert "model" in r.json()
+        assert "models" in r.json()
 
     # A valid key (per validate_key) is persisted with the trimmed value.
     with patch("ai.validate_key", return_value=(True, "ok", "Key valid")), patch(

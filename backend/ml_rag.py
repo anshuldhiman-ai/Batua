@@ -265,6 +265,7 @@ class FinanceQA:
                 merchant_index.setdefault(key, [])
                 merchant_index[key].append(
                     {
+                        "id": str(row["id"]) if "id" in row and row["id"] else None,
                         "date": row["date"].strftime("%Y-%m-%d"),
                         "description": row["description"],
                         "amount": float(row["amount"]),
@@ -1036,6 +1037,7 @@ class FinanceQA:
             # Fall back to scanning descriptions directly.
             matches = [
                 {
+                    "id": str(row["id"]) if "id" in row and row["id"] else None,
                     "date": row["date"].strftime("%Y-%m-%d"),
                     "description": row["description"],
                     "amount": float(row["amount"]),

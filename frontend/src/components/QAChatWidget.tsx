@@ -1,6 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   MessageSquare,
   X,
@@ -14,6 +14,8 @@ import {
   PiggyBank,
   Receipt,
   AlertTriangle,
+  Copy,
+  Check,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -21,6 +23,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Progress } from "@/components/ui/progress";
+import { requestTransactionHighlight } from "@/components/Layout";
 import { api, formatINR } from "@/lib/utils-finance";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -71,7 +74,7 @@ function AssistantAvatar({ className }) {
 }
 
 /* ─── Rich detail block rendered inside assistant answers ─────────── */
-function AnswerDetails({ msg }) {
+function AnswerDetails({ msg, onOpenTransaction }) {
   const { type, details } = msg;
   if (!details) return null;
   return (
@@ -85,13 +88,19 @@ function AnswerDetails({ msg }) {
 
       {type === "keyword_search" && details.transactions?.length > 0 && (
         <div className="space-y-1.5 text-[11px]">
-          <div className="mb-1 font-semibold">Recent Matching Transactions:</div>
+          <div className="mb-1 font-semibold">Recent matching transactions:</div>
           <div className="space-y-1">
             {details.transactions.map((t, idx) => (
-              <div key={idx} className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-background p-1.5">
+              <button
+                key={t.id || idx}
+                type="button"
+                onClick={() => onOpenTransaction?.(t)}
+                title="Open in transactions"
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-background p-1.5 text-left transition-colors duration-150 ease-decel hover:border-primary/40 hover:bg-accent/50 active:scale-[0.98]"
+              >
                 <span className="truncate">{t.description} ({t.date})</span>
-                <span className="shrink-0 font-semibold">{formatINR(t.amount)}</span>
-              </div>
+                <span className="shrink-0 font-semibold tabular-nums">{formatINR(t.amount)}</span>
+              </button>
             ))}
           </div>
         </div>
@@ -192,8 +201,10 @@ function AnswerDetails({ msg }) {
 }
 
 export default function QAChatWidget() {
+  const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
   const [history, setHistory] = React.useState([]);
+  const [copiedIdx, setCopiedIdx] = React.useState<number | null>(null);
   const [input, setInput] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [suggestions, setSuggestions] = React.useState([]);
@@ -384,6 +395,29 @@ export default function QAChatWidget() {
     },
   });
 
+  const openTransactionInLedger = (txn: { id?: string; date?: string; description?: string }) => {
+    if (!txn) return;
+    setOpen(false);
+    if (txn.id) {
+      requestTransactionHighlight({
+        id: txn.id,
+        date: txn.date || "",
+        description: txn.description || "",
+      });
+    }
+    navigate("/transactions");
+  };
+
+  const copyMessage = async (content: string, idx: number) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedIdx(idx);
+      window.setTimeout(() => setCopiedIdx((curr) => (curr === idx ? null : curr)), 1500);
+    } catch {
+      toast.error("Could not copy message");
+    }
+  };
+
   const starters = (suggestions.length ? suggestions : FALLBACK_STARTERS).slice(0, 4);
   const composerValue = recording && interim ? interim : input;
 
@@ -504,8 +538,8 @@ export default function QAChatWidget() {
                             : "rounded-bl-md border border-border/60 bg-background text-foreground"
                         )}
                       >
-                        <span className="whitespace-pre-wrap break-words leading-relaxed">{msg.content}</span>
-                        {!isUser && <AnswerDetails msg={msg} />}
+                        <span className="whitespace-pre-wrap break-words leading-relaxed [text-wrap:pretty]">{msg.content}</span>
+                        {!isUser && <AnswerDetails msg={msg} onOpenTransaction={openTransactionInLedger} />}
                       </div>
 
                       {(msg.at || (!isUser && msg.source)) && (
@@ -520,6 +554,21 @@ export default function QAChatWidget() {
                             <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
                               Rules
                             </span>
+                          )}
+                          {!isUser && msg.content && (
+                            <button
+                              type="button"
+                              onClick={() => void copyMessage(msg.content, index)}
+                              aria-label="Copy reply"
+                              title="Copy reply"
+                              className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:text-foreground active:scale-[0.95]"
+                            >
+                              {copiedIdx === index ? (
+                                <Check className="h-2.5 w-2.5 text-emerald-500" />
+                              ) : (
+                                <Copy className="h-2.5 w-2.5" />
+                              )}
+                            </button>
                           )}
                         </span>
                       )}
@@ -548,10 +597,16 @@ export default function QAChatWidget() {
             {loading && (
               <div className="flex items-end gap-2">
                 <AssistantAvatar className="mt-0.5" />
-                <div className="flex items-center gap-1 rounded-2xl rounded-bl-md border border-border/60 bg-muted px-3.5 py-3" aria-label="Thinking">
-                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-muted-foreground" />
-                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                <div
+                  className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-border/60 bg-muted px-3.5 py-2.5 text-xs text-muted-foreground"
+                  aria-label={aiStatus.enabled ? "Asking Gemini" : "Thinking"}
+                >
+                  <span className="flex items-center gap-1" aria-hidden="true">
+                    <span className="typing-dot h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                    <span className="typing-dot h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                    <span className="typing-dot h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+                  </span>
+                  <span>{aiStatus.enabled ? "Asking Gemini…" : "Thinking…"}</span>
                 </div>
               </div>
             )}
@@ -573,8 +628,8 @@ export default function QAChatWidget() {
           <div className="border-t border-border/70 bg-card p-3">
             <div
               className={cn(
-                "flex items-end gap-1.5 rounded-2xl border border-input bg-background px-2 py-1.5 transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20",
-                recording && interim && "border-red-500/50 ring-2 ring-red-500/20"
+                "flex items-end gap-1.5 rounded-2xl border border-input bg-background px-2 py-1.5 transition-all ease-decel focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20",
+                recording && interim && "border-destructive/50 ring-2 ring-destructive/20"
               )}
             >
               <textarea

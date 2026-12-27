@@ -29,10 +29,35 @@ class GeminiKeyUpdate(BaseModel):
     api_key: str
 
 
+class GeminiModelUpdate(BaseModel):
+    model: str
+
+
 @router.get("/settings/gemini-key")
 async def gemini_key_status():
     """Whether a Gemini key is configured (never reveals the key itself)."""
-    return {"configured": ai.is_enabled()}
+    return {
+        "configured": ai.is_enabled(),
+        "model": ai.model_name(),
+        "models": ai.available_models(),
+    }
+
+
+@router.delete("/settings/gemini-key")
+async def remove_gemini_key():
+    """Remove the saved Gemini API key at runtime and revert to local rules."""
+    ai.clear_api_key()
+    return {"removed": True, "configured": False}
+
+
+@router.put("/settings/gemini-model")
+async def update_gemini_model(payload: GeminiModelUpdate):
+    """Persist the user's preferred Gemini model."""
+    try:
+        active = ai.set_model(payload.model)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"model": active, "models": ai.available_models()}
 
 
 @router.put("/settings/gemini-key")
