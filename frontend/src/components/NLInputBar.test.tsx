@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
@@ -20,7 +20,7 @@ vi.mock("@/lib/utils-finance", async () => {
 });
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
 }));
 
 vi.mock("@/components/AnimatedGlowBorder", () => ({
@@ -523,6 +523,143 @@ describe("NLInputBar Component", () => {
           expect.objectContaining({ description: "Zomato", amount: 450 })
         );
       });
+    });
+  });
+
+  describe("voice transcription fallback", () => {
+    const origSpeech = (window as any).SpeechRecognition;
+    const origWebkit = (window as any).webkitSpeechRecognition;
+    const origMediaRecorder = (window as any).MediaRecorder;
+    const origMediaDevices = navigator.mediaDevices;
+
+    afterEach(() => {
+      (window as any).SpeechRecognition = origSpeech;
+      (window as any).webkitSpeechRecognition = origWebkit;
+      (window as any).MediaRecorder = origMediaRecorder;
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: origMediaDevices,
+        configurable: true,
+      });
+    });
+
+    it("falls back to Gemini MediaRecorder when browser speech emits network error", async () => {
+      const stopTrack = vi.fn();
+      let lastRecognition: any = null;
+      (window as any).SpeechRecognition = class {
+        onerror: any;
+        onstart: any;
+        onresult: any;
+        onend: any;
+        onnomatch: any;
+        start() {
+          lastRecognition = this;
+          this.onstart?.();
+        }
+        stop() {}
+        abort() {}
+      };
+
+      const fakeRecorder: any = {
+        state: "inactive",
+        mimeType: "audio/webm",
+        ondataavailable: null,
+        onstop: null,
+        onerror: null,
+        start() {
+          this.state = "recording";
+        },
+        stop() {
+          this.state = "inactive";
+          const blob = new Blob([new Uint8Array(600)], { type: "audio/webm" });
+          this.ondataavailable?.({ data: blob });
+          this.onstop?.();
+        },
+      };
+      (window as any).MediaRecorder = Object.assign(
+        function () {
+          return fakeRecorder;
+        },
+        { isTypeSupported: () => true }
+      );
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] }),
+        },
+        configurable: true,
+      });
+
+      vi.mocked(api.get).mockImplementation((url: string) =>
+        Promise.resolve(
+          url === "/transcribe/status"
+            ? ({ data: { gemini_available: true, whisper_available: false } } as any)
+            : ({ data: { categories: [], methods: [] } } as any)
+        )
+      );
+      mockedPost.mockResolvedValueOnce({
+        data: {
+          text: "coffee 40 upi",
+          engine: "gemini-2.5-flash",
+          items: [
+            { kind: "single", description: "Coffee", amount: -40, category: "Snacks", date: "2026-07-26" },
+          ],
+        },
+      } as any);
+
+      renderBar();
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith("/transcribe/status"));
+
+      const micBtn = screen.getByRole("button", { name: /start voice input/i });
+      fireEvent.click(micBtn);
+      expect(lastRecognition).not.toBeNull();
+
+      lastRecognition.onerror({ error: "network" });
+      await waitFor(() => {
+        expect(screen.getByText(/Recording with Gemini/i)).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /stop voice input/i }));
+      await waitFor(() => {
+        expect(mockedPost).toHaveBeenCalledWith("/transcribe", expect.any(FormData));
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId("preview-description")).toBeInTheDocument();
+      });
+      expect(stopTrack).toHaveBeenCalled();
+    });
+
+    it("explains how to enable Gemini fallback when cloud speech is blocked and no key is set", async () => {
+      let lastRecognition: any = null;
+      (window as any).SpeechRecognition = class {
+        onerror: any;
+        onstart: any;
+        start() {
+          lastRecognition = this;
+          this.onstart?.();
+        }
+        stop() {}
+        abort() {}
+      };
+      vi.mocked(api.get).mockImplementation((url: string) =>
+        Promise.resolve(
+          url === "/transcribe/status"
+            ? ({ data: { gemini_available: false, whisper_available: false } } as any)
+            : ({ data: { categories: [], methods: [] } } as any)
+        )
+      );
+
+      renderBar();
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith("/transcribe/status"));
+
+      fireEvent.click(screen.getByRole("button", { name: /start voice input/i }));
+      lastRecognition.onerror({ error: "network" });
+      // Single transient retry happens when no Gemini key is configured.
+      await new Promise((r) => setTimeout(r, 600));
+      lastRecognition.onerror({ error: "network" });
+
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/Settings → System/i),
+        expect.any(Object)
+      );
     });
   });
 });

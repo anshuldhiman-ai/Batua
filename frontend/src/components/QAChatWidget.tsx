@@ -196,15 +196,27 @@ export default function QAChatWidget() {
   const [input, setInput] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [suggestions, setSuggestions] = React.useState([]);
+  const [aiStatus, setAiStatus] = React.useState<{ enabled: boolean; model: string | null }>({
+    enabled: false,
+    model: null,
+  });
   // Persisted across reloads so the backend can restore this conversation's
   // memory; generated once per browser via crypto.randomUUID().
   const [sessionId, setSessionId] = useLocalStorage("batua-chat-session-id", null);
 
-  // Voice input (browser microphone via Web Speech API)
+  // Voice input (browser Web Speech API with automatic Gemini audio fallback)
   const [recording, setRecording] = React.useState(false);
+  const [recordingMode, setRecordingMode] = React.useState<"browser" | "gemini">("browser");
+  const [transcribing, setTranscribing] = React.useState(false);
   const [supported, setSupported] = React.useState(true);
   const [interim, setInterim] = React.useState("");
   const recognitionRef = React.useRef(null);
+  const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = React.useRef<MediaStream | null>(null);
+  const audioChunksRef = React.useRef<Blob[]>([]);
+  const geminiAvailableRef = React.useRef(false);
+  const speechBlockedRef = React.useRef(false);
+  const discardRecordingRef = React.useRef(false);
 
   // Audio visualizer state
   const [micVolume, setMicVolume] = React.useState(0);
@@ -272,9 +284,34 @@ export default function QAChatWidget() {
   const inputRef = React.useRef(null);
   const [atBottom, setAtBottom] = React.useState(true);
 
+  const releaseMediaStream = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
   React.useEffect(() => {
+    let active = true;
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) setSupported(false);
+    const hasSpeech = Boolean(SpeechRecognition);
+    const hasRecorder =
+      typeof MediaRecorder !== "undefined" &&
+      typeof navigator !== "undefined" &&
+      Boolean(navigator.mediaDevices?.getUserMedia);
+    if (!hasSpeech) setSupported(false);
+
+    api.get("/transcribe/status")
+      .then((res) => {
+        if (!active) return;
+        const ok = Boolean(res?.data?.gemini_available || res?.data?.whisper_available);
+        geminiAvailableRef.current = ok;
+        if (!hasSpeech && hasRecorder && ok) setSupported(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        geminiAvailableRef.current = false;
+      });
 
     api.get("/ml/qa/suggestions")
       .then((r) => setSuggestions(r.data?.suggestions || []))
@@ -283,11 +320,40 @@ export default function QAChatWidget() {
     if (!sessionId) setSessionId(crypto.randomUUID());
 
     return () => {
+      active = false;
+      discardRecordingRef.current = true;
       recognitionRef.current?.abort?.();
       recognitionRef.current = null;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          /* already stopped */
+        }
+      }
+      mediaRecorderRef.current = null;
+      releaseMediaStream();
       stopAudioAnalysis();
     };
   }, []);
+
+  // Refresh Gemini status when the chat opens so saving a key in Settings
+  // takes effect immediately without reloading the page.
+  React.useEffect(() => {
+    if (!open) return;
+    let active = true;
+    api.get("/ml/ml-status")
+      .then((res) => {
+        if (!active) return;
+        const enabled = Boolean(res?.data?.qa_llm_enabled || res?.data?.gemini_available);
+        setAiStatus({ enabled, model: res?.data?.qa_llm_model || null });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAiStatus({ enabled: false, model: null });
+      });
+    return () => { active = false; };
+  }, [open]);
 
   // Restore this session's conversation from the backend once we have an id.
   React.useEffect(() => {
@@ -301,6 +367,7 @@ export default function QAChatWidget() {
             role: t.role === "assistant" ? "system" : "user",
             content: t.content,
             type: t.type,
+            source: t.details?.source,
             details: t.details,
           }))
         );
@@ -348,10 +415,18 @@ export default function QAChatWidget() {
     setHistory((prev) => [...prev, { role: "user", content: text, at: Date.now() }]);
     setInput("");
     try {
-      const { data } = await api.post("/ml/qa", { question: text, mode: "rules", session_id: sessionId });
+      const { data } = await api.post("/ml/qa", { question: text, mode: "auto", session_id: sessionId });
       setHistory((prev) => [
         ...prev,
-        { role: "system", content: data.answer || "No response received", type: data.type, details: data, at: Date.now() },
+        {
+          role: "system",
+          content: data.answer || "No response received",
+          type: data.type,
+          source: data.source,
+          model: data.model,
+          details: data,
+          at: Date.now(),
+        },
       ]);
     } catch {
       setHistory((prev) => [
@@ -379,7 +454,138 @@ export default function QAChatWidget() {
     toast.success("Conversation cleared");
   };
 
-  /* ── Browser Speech API recording ──────────────────────────────────── */
+  /* ── Browser Speech API recording (+ Gemini audio fallback) ────────── */
+  const canRecordAudio = () =>
+    typeof MediaRecorder !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia);
+
+  const pickAudioMimeType = () => {
+    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+      return "";
+    }
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/ogg;codecs=opus",
+      "audio/mp4",
+    ];
+    return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  };
+
+  const audioExtForMime = (mime: string) => {
+    if (mime.includes("ogg")) return "ogg";
+    if (mime.includes("mp4")) return "m4a";
+    if (mime.includes("wav")) return "wav";
+    if (mime.includes("mpeg") || mime.includes("mp3")) return "mp3";
+    return "webm";
+  };
+
+  const transcribeBlob = async (blob: Blob) => {
+    if (!blob || blob.size < 300) {
+      toast.error("Didn't catch any audio. Please speak a little longer and try again.");
+      return;
+    }
+    const formData = new FormData();
+    formData.append("file", blob, `voice.${audioExtForMime(blob.type || "")}`);
+    setTranscribing(true);
+    try {
+      const { data } = await api.post("/transcribe", formData);
+      const transcript = (data?.text || "").trim();
+      if (!transcript) {
+        toast.error("Didn't catch any speech. Tap the mic and speak clearly.");
+        return;
+      }
+      setInput(transcript);
+      toast.success(`Heard: "${transcript}"`, { duration: 1800 });
+      submit(transcript);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      toast.error(
+        typeof detail === "string" && detail
+          ? detail
+          : "Could not transcribe that voice note. Please try again."
+      );
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
+  const startGeminiRecording = async () => {
+    if (!canRecordAudio()) {
+      toast.error("Audio recording is not supported in this browser.");
+      return;
+    }
+    discardRecordingRef.current = false;
+    audioChunksRef.current = [];
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+      });
+      if (discardRecordingRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const mimeType = pickAudioMimeType();
+      const recorderOpts: MediaRecorderOptions = mimeType
+        ? { mimeType, audioBitsPerSecond: 32000 }
+        : { audioBitsPerSecond: 32000 };
+      const recorder = new MediaRecorder(stream, recorderOpts);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+      recorder.onerror = () => {
+        mediaRecorderRef.current = null;
+        audioChunksRef.current = [];
+        releaseMediaStream();
+        setRecording(false);
+        setRecordingMode("browser");
+        setInterim("");
+        toast.error("Could not record audio. Please try again.");
+      };
+      recorder.onstop = () => {
+        const shouldDiscard = discardRecordingRef.current;
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        const finalType = recorder.mimeType || mimeType || "audio/webm";
+        mediaRecorderRef.current = null;
+        releaseMediaStream();
+        setRecording(false);
+        setRecordingMode("browser");
+        setInterim("");
+        stopAudioAnalysis();
+        if (shouldDiscard) return;
+        const blob = new Blob(chunks, { type: finalType });
+        void transcribeBlob(blob);
+      };
+
+      recorder.start();
+      setRecordingMode("gemini");
+      setRecording(true);
+      setInterim("Recording with Gemini…");
+    } catch (err: any) {
+      mediaRecorderRef.current = null;
+      audioChunksRef.current = [];
+      releaseMediaStream();
+      setRecording(false);
+      setRecordingMode("browser");
+      setInterim("");
+      const name = err?.name || "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        toast.error("Microphone permission denied. Allow it in your browser settings.");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        toast.error("No working microphone was detected.");
+      } else {
+        toast.error("Could not start microphone recording. Please try again.");
+      }
+    }
+  };
+
   const latestInterimRef = React.useRef("");
   const startBrowserRecording = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -396,6 +602,7 @@ export default function QAChatWidget() {
     latestInterimRef.current = "";
 
     recognition.onstart = () => {
+      setRecordingMode("browser");
       setRecording(true);
       setInterim("Listening…");
     };
@@ -424,17 +631,26 @@ export default function QAChatWidget() {
     };
     recognition.onerror = (e) => {
       const code = e.error || "unknown";
+      const blockedByBrowser = code === "network" || code === "service-not-allowed";
+      if (blockedByBrowser && !latestInterimRef.current.trim() && geminiAvailableRef.current && canRecordAudio()) {
+        speechBlockedRef.current = true;
+        recognitionRef.current = null;
+        toast.message("Browser speech blocked. Recording with Gemini, tap the mic to stop.", { duration: 3000 });
+        void startGeminiRecording();
+        return;
+      }
       const messages = {
         "not-allowed": "Microphone permission denied. Allow it in your browser settings.",
-        "service-not-allowed": "Speech service blocked. Use Chrome or Edge on localhost or HTTPS.",
+        "service-not-allowed": "Speech service blocked. Add a Gemini API key in Settings → System to enable voice fallback, or use Chrome or Edge.",
         "no-speech": "Didn't catch any speech — tap the mic and speak clearly.",
         "audio-capture": "No working microphone was detected.",
-        "network": "Browser speech recognition needs an internet connection. Check your connection and try again.",
+        "network": "This browser blocked or could not reach its cloud speech service (common in Brave, WebViews, or behind a VPN/ad-blocker). Add a Gemini API key in Settings → System for automatic voice fallback.",
         "aborted": "",
       };
       const msg = messages[code] || `Voice input error (${code})`;
-      if (msg) toast.error(msg, { duration: 3500 });
+      if (msg) toast.error(msg, { duration: 4500 });
       setRecording(false);
+      setRecordingMode("browser");
       setInterim("");
       latestInterimRef.current = "";
       stopAudioAnalysis();
@@ -456,6 +672,7 @@ export default function QAChatWidget() {
     try {
       // Start synchronously inside click handler with no competing getUserMedia stream.
       recognition.start();
+      setRecordingMode("browser");
       setRecording(true);
       setInterim("Listening…");
     } catch (err) {
@@ -469,6 +686,10 @@ export default function QAChatWidget() {
   };
 
   const stopBrowserRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+      return;
+    }
     recognitionRef.current?.stop?.();
     setRecording(false);
     setInterim("");
@@ -476,12 +697,18 @@ export default function QAChatWidget() {
 
   const toggleRecording = () => {
     if (!supported) {
-      toast.error("Browser speech recognition is not supported here. Try Chrome or Edge.");
+      toast.error("Voice input requires Chrome or Edge, or a Gemini API key in Settings → System.");
       return;
     }
 
     if (recording) {
       stopBrowserRecording();
+      return;
+    }
+
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if ((!SpeechRecognition || speechBlockedRef.current) && geminiAvailableRef.current && canRecordAudio()) {
+      void startGeminiRecording();
       return;
     }
 
@@ -510,10 +737,21 @@ export default function QAChatWidget() {
               </div>
               <div className="min-w-0">
                 <p className="font-display text-xs font-semibold leading-tight">Batua Assistant</p>
-                <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Grounded in your transactions
-                </p>
+                {aiStatus.enabled ? (
+                  <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                    <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                    <span className="truncate">Gemini · {aiStatus.model || "connected"}</span>
+                  </p>
+                ) : (
+                  <Link
+                    to="/settings"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center gap-1 truncate text-[11px] text-muted-foreground transition-colors hover:text-primary"
+                  >
+                    <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
+                    <span>Rules mode · Add Gemini key</span>
+                  </Link>
+                )}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -601,8 +839,20 @@ export default function QAChatWidget() {
                         {!isUser && <AnswerDetails msg={msg} />}
                       </div>
 
-                      {msg.at && (
-                        <span className="px-1 text-[10px] text-muted-foreground/70">{timeLabel(msg.at)}</span>
+                      {(msg.at || (!isUser && msg.source)) && (
+                        <span className="flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground/70">
+                          {msg.at && <span>{timeLabel(msg.at)}</span>}
+                          {!isUser && msg.source === "gemini" && (
+                            <span className="rounded bg-primary/10 px-1 py-0.5 text-[9px] font-medium text-primary">
+                              Gemini
+                            </span>
+                          )}
+                          {!isUser && msg.source === "rules" && (
+                            <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+                              Rules
+                            </span>
+                          )}
+                        </span>
                       )}
 
                       {!isUser && isLast && msg.details?.follow_up_suggestions?.length > 0 && (
@@ -661,7 +911,15 @@ export default function QAChatWidget() {
               <textarea
                 ref={inputRef}
                 rows={1}
-                placeholder={recording ? "Listening…" : "Ask about your spending, savings…"}
+                placeholder={
+                  transcribing
+                    ? "Transcribing…"
+                    : recording
+                    ? recordingMode === "gemini"
+                      ? "Recording with Gemini…"
+                      : "Listening…"
+                    : "Ask about your spending, savings…"
+                }
                 value={composerValue}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -670,7 +928,7 @@ export default function QAChatWidget() {
                     submit();
                   }
                 }}
-                disabled={loading}
+                disabled={loading || transcribing}
                 data-testid="qa-chat-input"
                 aria-label="Message"
                 className="max-h-[116px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:opacity-60"
@@ -679,14 +937,14 @@ export default function QAChatWidget() {
                 <button
                   type="button"
                   onClick={toggleRecording}
-                  disabled={loading}
+                  disabled={loading || transcribing}
                   aria-pressed={recording}
                   aria-label={recording ? "Stop voice input" : "Start voice input"}
                   className={cn(
                     "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150",
                     recording
                       ? "animate-pulse bg-red-500 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                   )}
                   title={recording ? "Tap to stop" : "Tap to ask with voice"}
                 >
@@ -695,7 +953,7 @@ export default function QAChatWidget() {
               )}
               <Button
                 onClick={() => submit()}
-                disabled={loading || !input.trim()}
+                disabled={loading || transcribing || !input.trim()}
                 size="icon"
                 className="h-9 w-9 shrink-0 rounded-full"
                 aria-label="Send"

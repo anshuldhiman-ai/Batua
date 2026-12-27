@@ -747,27 +747,35 @@ export default function Settings() {
                 <PanelHeader
                   icon={Bot}
                   title="Finance Assistant"
-                  desc="Answers are computed directly from your stored transactions using deterministic analytics and pattern matching."
-                  right={<Pill tone="emerald" dot label="Rules engine" />}
+                  desc="Uses Google Gemini grounded in your ledger when a key is saved in System settings, with deterministic rules fallback."
+                  right={
+                    <Pill
+                      tone="emerald"
+                      dot
+                      label={health?.ai ? `Gemini · ${health?.ai_model || "live"}` : "Rules engine"}
+                    />
+                  }
                 />
                 <PanelContent className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
                       <p className="text-xs text-muted-foreground">Response engine</p>
                       <p className="mt-1 text-sm font-semibold text-foreground">
-                        Built-in analytics &amp; rules
+                        {health?.ai ? `Gemini (${health?.ai_model || "Flash"}) + rules` : "Built-in analytics & rules"}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Instant replies with verified numbers from your own ledger. No local LLM setup required.
+                        Grounded directly in your verified ledger totals. No local LLM setup required.
                       </p>
                     </div>
                     <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
                       <p className="text-xs text-muted-foreground">Data privacy</p>
                       <p className="mt-1 text-sm font-semibold text-foreground">
-                        Processed locally
+                        {health?.ai ? "Compact summary via Gemini" : "Processed locally"}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Chatbot questions stay on your device and do not call external models.
+                        {health?.ai
+                          ? "When Gemini is enabled, your question and a compact ledger summary are sent to Google."
+                          : "Without a Gemini key, chatbot questions stay on your device."}
                       </p>
                     </div>
                   </div>

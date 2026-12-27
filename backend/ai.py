@@ -11,14 +11,27 @@ import json
 import time
 import base64
 import logging
+import threading
 from pathlib import Path
 
 import requests
 
 logger = logging.getLogger("batua.ai")
 
+_ORIG_REQUESTS_POST = requests.post
+_thread_local = threading.local()
+
+
+def _get_session() -> requests.Session:
+    """Thread-local HTTP session for TCP/TLS keep-alive across Gemini calls."""
+    session = getattr(_thread_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        _thread_local.session = session
+    return session
+
 _API_KEY = os.environ.get("GOOGLE_API_KEY", "").strip()
-_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 _API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 # Circuit breaker to prevent hanging requests when Gemini API is down or unreachable
@@ -50,6 +63,21 @@ def is_enabled() -> bool:
 def model_name() -> str:
     """The Gemini model currently configured (for display in Settings)."""
     return _MODEL
+
+
+def fast_thinking_config(model: str | None = None) -> dict | None:
+    """Return the lowest-latency supported thinkingConfig for ``model``.
+
+    Gemini 2.5 uses integer ``thinkingBudget``; Gemini 3.x / 4.x use discrete
+    ``thinkingLevel`` (``"low"`` is the minimum accepted by ``gemini-3.8-flash``
+    — ``"minimal"`` triggers HTTP 400).
+    """
+    m = (model or _MODEL).lower()
+    if "2.5" in m:
+        return {"thinkingBudget": 0}
+    if m.startswith("gemini-3") or m.startswith("gemini-4") or m.startswith("gemini-flash-latest"):
+        return {"thinkingLevel": "low"}
+    return None
 
 
 def validate_key(candidate: str | None = None) -> tuple[bool, str, str]:
@@ -148,7 +176,10 @@ def _post(path: str, payload: dict, timeout: float = 4.0) -> dict | None:
 
     url = f"{_API_BASE}/{path}"
     try:
-        resp = requests.post(url, json=payload, headers=_auth_headers(_API_KEY), timeout=timeout)
+        # Preserve unittest patch.object(ai.requests, "post", ...) compatibility
+        # while reusing persistent TLS connections in production.
+        post_fn = requests.post if requests.post is not _ORIG_REQUESTS_POST else _get_session().post
+        resp = post_fn(url, json=payload, headers=_auth_headers(_API_KEY), timeout=timeout)
         resp.raise_for_status()
         _consecutive_failures = 0
         _circuit_broken = False
@@ -173,11 +204,26 @@ def _extract_text(data: dict | None) -> str | None:
         return None
 
 
-def chat(system_message: str, user_text: str, timeout: float = 4.0) -> str | None:
+def chat(
+    system_message: str,
+    user_text: str,
+    timeout: float = 4.0,
+    *,
+    temperature: float = 0.4,
+    max_output_tokens: int | None = None,
+    fast_thinking: bool = False,
+) -> str | None:
     """Send a single-turn message. Returns text or None on any failure."""
+    gen_config: dict = {"temperature": temperature}
+    if max_output_tokens is not None:
+        gen_config["maxOutputTokens"] = max_output_tokens
+    if fast_thinking:
+        tc = fast_thinking_config(_MODEL)
+        if tc:
+            gen_config["thinkingConfig"] = tc
     payload = {
         "contents": [{"parts": [{"text": f"{system_message}\n\n{user_text}"}]}],
-        "generationConfig": {"temperature": 0.4},
+        "generationConfig": gen_config,
     }
     data = _post(f"models/{_MODEL}:generateContent", payload, timeout=timeout)
     return _extract_text(data)

@@ -35,7 +35,7 @@ async def api_documentation():
                             "status": "live",
                             "storage": "sqlite",
                             "ai": True,
-                            "ai_model": "gemini-2.5-flash",
+                            "ai_model": "gemini-3.8-flash",
                             "dependencies": {
                                 "storage": "healthy",
                                 "ml_nlp": "healthy",

@@ -317,9 +317,11 @@ class FinanceQA:
         """Public wrapper around ``_extract_category`` (normalises first)."""
         return self._extract_category(self._normalise(question))
 
-    def naturalise(self, question: str, verified_answer: str) -> str:
-        """Public wrapper around ``_naturalise``."""
-        return self._naturalise(question, verified_answer)
+    def naturalise(self, question: str, verified_answer: str, *, use_llm: bool = False) -> tuple[str, str]:
+        """Return ``(text, source)`` — reword with Gemini when enabled, else rules."""
+        if use_llm:
+            return self._naturalise_with_source(question, verified_answer)
+        return self._vary_template(verified_answer), "rules"
 
     def extract_period(self, question: str) -> str | None:
         """Public wrapper: returns a period key (e.g. ``"last_month"``) or a
@@ -388,8 +390,12 @@ class FinanceQA:
                         result["answer"] = self._vary_template(result["answer"])
                         result["source"] = "rules"
                     else:
-                        result["answer"] = self._naturalise(question, result["answer"])
-                        result["source"] = "rules"
+                        text, source = self._naturalise_with_source(question, result["answer"])
+                        result["answer"] = text
+                        result["source"] = source
+                        if source == "gemini":
+                            import ai
+                            result["model"] = ai.model_name()
                     return result
 
             # Nothing matched. If it isn't even a finance question, refuse
@@ -399,7 +405,16 @@ class FinanceQA:
                     "question": question,
                     "answer": random.choice(_OFF_TOPIC_REPLIES),
                     "type": "off_topic",
+                    "source": "rules",
                 }
+
+            # In hybrid mode, let Gemini answer unmatched on-topic finance
+            # questions straight from the verified ledger digest.
+            if mode == "hybrid":
+                llm_result = self._answer_with_llm(question, index, specific_month)
+                if llm_result:
+                    llm_result["question"] = question
+                    return llm_result
 
             return self._suggestion_hint(question, index)
         except Exception:
@@ -477,9 +492,38 @@ class FinanceQA:
         # A named category/merchant fragment also counts as on-topic.
         return any(frag in q for frag in _CATEGORY_FRAGMENTS)
 
-    def _answer_with_llm(self, question: str, index: dict, specific_month: str = None) -> dict | None:
-        """Local LLM answers are disabled; callers use deterministic rules."""
-        return None
+    def _answer_with_llm(self, question: str, index: dict, specific_month: str | None = None) -> dict | None:
+        """Answer directly via Google Gemini grounded in a verified ledger digest.
+
+        Returns ``None`` when Gemini is disabled, unreachable, or invents any
+        ₹ figure absent from the digest — caller falls back to rules.
+        """
+        import ai
+
+        if not ai.is_enabled():
+            return None
+        digest = self._context_summary(index, specific_month)
+        prompt = f"DATA:\n{digest}\n\nQUESTION: {question}"
+        raw = ai.chat(
+            _LLM_ANSWER_SYSTEM,
+            prompt,
+            timeout=12.0,
+            temperature=0.25,
+            max_output_tokens=220,
+            fast_thinking=True,
+        )
+        if not raw:
+            return None
+        cleaned = self._clean_llm_text(raw)
+        if not cleaned or self._has_invented_amounts(digest, cleaned):
+            logger.warning("Gemini Q&A reply rejected (empty or ungrounded ₹ figure)")
+            return None
+        return {
+            "answer": cleaned,
+            "type": "gemini_answer",
+            "source": "gemini",
+            "model": ai.model_name(),
+        }
 
     def _context_summary(self, index: dict, specific_month: str = None) -> str:
         """Compact plain-text digest of the user's finances for the LLM.
@@ -563,9 +607,46 @@ class FinanceQA:
                         "Top merchants by spend: "
                         + ", ".join(f"{m} ₹{v:,.0f}" for m, v in top_m)
                     )
+                recent_df = index["df"].sort_values("date", ascending=False).head(10)
+                if not recent_df.empty:
+                    lines.append("Most recent transactions (date | description | amount | category):")
+                    for _, row in recent_df.iterrows():
+                        amt = float(row["amount"])
+                        sign = "+" if amt > 0 else "-"
+                        lines.append(
+                            f"  {row['date'].strftime('%Y-%m-%d')} | {row['description']} | "
+                            f"{sign}₹{abs(amt):,.0f} | {row['category']}"
+                        )
             except Exception:  # pragma: no cover - digest stays usable without it
                 pass
         return "\n".join(lines)
+
+    def _naturalise_with_source(self, question: str, verified_answer: str) -> tuple[str, str]:
+        """Reword a verified rule answer with Gemini while preserving every ₹ figure."""
+        import ai
+
+        plain_verified = re.sub(r"\*\*(.+?)\*\*", r"\1", verified_answer)
+        if not ai.is_enabled():
+            return self._vary_template(verified_answer), "rules"
+        prompt = f"QUESTION: {question}\nVERIFIED ANSWER: {plain_verified}"
+        raw = ai.chat(
+            _LLM_SYSTEM,
+            prompt,
+            timeout=10.0,
+            temperature=0.35,
+            max_output_tokens=160,
+            fast_thinking=True,
+        )
+        if not raw:
+            return self._vary_template(verified_answer), "rules"
+        cleaned = self._clean_llm_text(raw)
+        if (
+            not cleaned
+            or not self._numbers_preserved(plain_verified, cleaned)
+            or self._has_invented_amounts(plain_verified, cleaned)
+        ):
+            return self._vary_template(verified_answer), "rules"
+        return cleaned, "gemini"
 
     def _naturalise(self, question: str, verified_answer: str) -> str:
         """Return a lightly varied version of the verified rule-based answer."""

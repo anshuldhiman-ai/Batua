@@ -87,12 +87,74 @@ def test_transcribe_route_success(client):
 
 
 def test_transcribe_route_unavailable(client):
-    with patch("transcribe.is_enabled", return_value=False):
+    with patch("transcribe.is_enabled", return_value=False), \
+         patch("ai.is_enabled", return_value=False):
         response = client.post(
             "/api/transcribe",
             files={"file": ("voice.webm", b"fake-audio-bytes", "audio/webm")},
         )
     assert response.status_code == 503
+
+
+def test_transcribe_route_gemini_only_without_whisper(client):
+    with patch("transcribe.is_enabled", return_value=False), \
+         patch("ai.is_enabled", return_value=True), \
+         patch("app.routes.transcribe._gemini_transcribe", return_value="coffee 40 upi"):
+        response = client.post(
+            "/api/transcribe",
+            files={"file": ("voice.webm", b"fake-audio-bytes", "audio/webm;codecs=opus")},
+        )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["text"] == "coffee 40 upi"
+    assert data["engine"].startswith("gemini-")
+    assert len(data["items"]) == 1
+    assert data["items"][0]["amount"] == -40.0
+
+
+def test_gemini_transcribe_disables_thinking_budget():
+    import asyncio
+    from app.routes.transcribe import _gemini_transcribe
+
+    captured = {}
+
+    def fake_post(path, payload, timeout=4.0):
+        captured["path"] = path
+        captured["payload"] = payload
+        captured["timeout"] = timeout
+        return {"candidates": [{"content": {"parts": [{"text": "chai 20"}]}}]}
+
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.model_name", return_value="gemini-2.5-flash"), \
+         patch("ai._post", side_effect=fake_post):
+        out = asyncio.run(_gemini_transcribe(b"abc", mime_type="audio/webm"))
+
+    assert out == "chai 20"
+    assert captured["timeout"] == 12.0
+    gen_cfg = captured["payload"]["generationConfig"]
+    assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
+    assert gen_cfg["temperature"] == 0.0
+
+
+def test_gemini_transcribe_uses_thinking_level_for_gemini_3():
+    import asyncio
+    from app.routes.transcribe import _gemini_transcribe
+
+    captured = {}
+
+    def fake_post(path, payload, timeout=4.0):
+        captured["path"] = path
+        captured["payload"] = payload
+        return {"candidates": [{"content": {"parts": [{"text": "auto 30 cash"}]}}]}
+
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.model_name", return_value="gemini-3.8-flash"), \
+         patch("ai._post", side_effect=fake_post):
+        out = asyncio.run(_gemini_transcribe(b"abc", mime_type="audio/webm"))
+
+    assert out == "auto 30 cash"
+    assert captured["path"] == "models/gemini-3.8-flash:generateContent"
+    assert captured["payload"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
 
 
 def test_transcribe_route_empty_audio(client):

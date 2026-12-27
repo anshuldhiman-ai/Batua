@@ -1,4 +1,4 @@
-"""Multi-turn conversation layer on top of ``ml_rag``/``local_llm``.
+"""Multi-turn conversation layer on top of ``ml_rag`` and Google Gemini.
 
 ``ml_rag.FinanceQA`` stays the stateless single-turn engine; this module adds
 session memory (persisted via the generic ``storage`` collection interface),
@@ -152,7 +152,7 @@ def _slim_details(result: dict) -> dict:
     """Bound what gets persisted per turn — full result stays in the live
     API response, only the stored copy is slimmed."""
     keep_keys = (
-        "type", "category", "merchant", "search_term", "period", "value",
+        "type", "source", "model", "category", "merchant", "search_term", "period", "value",
         "investment_nudge", "trend", "top_growing_category", "peak_month",
         "left", "right", "actions",
     )
@@ -231,7 +231,7 @@ async def delete_session(storage: Any, session_id: str) -> None:
 _COMPARISON_SPLIT = re.compile(r"\bvs\b|\bversus\b|\bcompared to\b|\bcompare(?:d)?\s+to\b")
 
 
-def _handle_advice(question: str, transactions: list[dict]) -> dict | None:
+def _handle_advice(question: str, transactions: list[dict], *, use_llm: bool = False) -> dict | None:
     engine = ml_goals.get_recommendation_engine()
     recs = engine.generate_recommendations(transactions)
     nudge = engine.investment_nudge(transactions)
@@ -247,41 +247,59 @@ def _handle_advice(question: str, transactions: list[dict]) -> dict | None:
         lines.append(nudge["description"])
 
     qa = ml_rag.get_qa_system()
-    answer = qa.naturalise(question, " ".join(lines))
-    return {
+    answer, source = qa.naturalise(question, " ".join(lines), use_llm=use_llm)
+    out = {
         "answer": answer,
         "type": "advice",
+        "source": source,
         "recommendations": recommendations,
         "investment_nudge": nudge,
         "actions": [{"label": "Optimize budget", "to": "/budgets"}],
     }
+    if source == "gemini":
+        import ai
+        out["model"] = ai.model_name()
+    return out
 
 
-def _handle_anomaly(question: str, transactions: list[dict]) -> dict | None:
+def _handle_anomaly(question: str, transactions: list[dict], *, use_llm: bool = False) -> dict | None:
     detector = ml_analytics.get_anomaly_detector()
     result = detector.detect_anomalies(transactions)
     qa = ml_rag.get_qa_system()
     if result.get("empty") or not result.get("anomalies"):
-        return {
-            "answer": qa.naturalise(
-                question,
-                "Nothing unusual jumps out in your recent spending — everything looks in line with your normal patterns.",
-            ),
+        answer, source = qa.naturalise(
+            question,
+            "Nothing unusual jumps out in your recent spending — everything looks in line with your normal patterns.",
+            use_llm=use_llm,
+        )
+        out = {
+            "answer": answer,
             "type": "anomaly_report",
+            "source": source,
             "anomalies": [],
         }
+        if source == "gemini":
+            import ai
+            out["model"] = ai.model_name()
+        return out
 
     top = result["anomalies"][:3]
     verified = " ".join(a["description"] for a in top)
-    return {
-        "answer": qa.naturalise(question, verified),
+    answer, source = qa.naturalise(question, verified, use_llm=use_llm)
+    out = {
+        "answer": answer,
         "type": "anomaly_report",
+        "source": source,
         "anomalies": result["anomalies"],
         "actions": [{"label": "View spending patterns", "to": "/ml-insights"}],
     }
+    if source == "gemini":
+        import ai
+        out["model"] = ai.model_name()
+    return out
 
 
-def _handle_analysis(question: str, transactions: list[dict]) -> dict | None:
+def _handle_analysis(question: str, transactions: list[dict], *, use_llm: bool = False) -> dict | None:
     patterns = ml_analytics.get_pattern_analyzer().analyze_patterns(transactions)
     if not patterns or patterns.get("empty"):
         return None
@@ -304,17 +322,23 @@ def _handle_analysis(question: str, transactions: list[dict]) -> dict | None:
         return None
 
     qa = ml_rag.get_qa_system()
-    return {
-        "answer": qa.naturalise(question, " ".join(lines)),
+    answer, source = qa.naturalise(question, " ".join(lines), use_llm=use_llm)
+    out = {
+        "answer": answer,
         "type": "analysis",
+        "source": source,
         "trend": trend,
         "top_growing_category": top_growing,
         "peak_month": peak_month,
         "actions": [{"label": "View spending patterns", "to": "/ml-insights"}],
     }
+    if source == "gemini":
+        import ai
+        out["model"] = ai.model_name()
+    return out
 
 
-def _handle_comparison(question: str, idx: dict) -> dict | None:
+def _handle_comparison(question: str, idx: dict, *, use_llm: bool = False) -> dict | None:
     qa = ml_rag.get_qa_system()
     q = question.lower()
     parts = _COMPARISON_SPLIT.split(q)
@@ -325,12 +349,18 @@ def _handle_comparison(question: str, idx: dict) -> dict | None:
             left_total = idx["category_index"].get(left_cat, {}).get("total", 0.0)
             right_total = idx["category_index"].get(right_cat, {}).get("total", 0.0)
             verified = f"{left_cat}: ₹{left_total:,.2f} vs {right_cat}: ₹{right_total:,.2f}."
-            return {
-                "answer": qa.naturalise(question, verified),
+            answer, source = qa.naturalise(question, verified, use_llm=use_llm)
+            out = {
+                "answer": answer,
                 "type": "comparison",
+                "source": source,
                 "left": {"label": left_cat, "value": left_total},
                 "right": {"label": right_cat, "value": right_total},
             }
+            if source == "gemini":
+                import ai
+                out["model"] = ai.model_name()
+            return out
 
     # Fallback: this month vs last month, when no two categories were named.
     months = sorted(idx.get("monthly_index", {}).keys())
@@ -339,43 +369,90 @@ def _handle_comparison(question: str, idx: dict) -> dict | None:
         last_expense = idx["monthly_index"][last]["expense"]
         prev_expense = idx["monthly_index"][prev]["expense"]
         verified = f"{last}: spent ₹{last_expense:,.2f} vs {prev}: spent ₹{prev_expense:,.2f}."
-        return {
-            "answer": qa.naturalise(question, verified),
+        answer, source = qa.naturalise(question, verified, use_llm=use_llm)
+        out = {
+            "answer": answer,
             "type": "comparison",
+            "source": source,
             "left": {"label": last, "value": last_expense},
             "right": {"label": prev, "value": prev_expense},
         }
+        if source == "gemini":
+            import ai
+            out["model"] = ai.model_name()
+        return out
     return None
 
 
 def _route_intent(intent: str, question: str, transactions: list[dict], mode: str) -> dict:
     qa = ml_rag.get_qa_system()
+    use_llm = mode in ("hybrid", "llm")
     if intent == "advice":
-        result = _handle_advice(question, transactions)
+        result = _handle_advice(question, transactions, use_llm=use_llm)
         if result:
             return result
     elif intent == "anomaly":
-        result = _handle_anomaly(question, transactions)
+        result = _handle_anomaly(question, transactions, use_llm=use_llm)
         if result:
             return result
     elif intent == "analysis":
-        result = _handle_analysis(question, transactions)
+        result = _handle_analysis(question, transactions, use_llm=use_llm)
         if result:
             return result
     elif intent == "comparison":
-        result = _handle_comparison(question, qa.build_index(transactions))
+        result = _handle_comparison(question, qa.build_index(transactions), use_llm=use_llm)
         if result:
             return result
     return qa.answer_question(question, transactions, mode)
 
 
-def _freeform_fallback(question: str, transactions: list[dict], turns: list[dict]) -> str | None:
-    """Local LLM fallback removed; always defer to deterministic rules."""
-    return None
+def _freeform_fallback(
+    question: str,
+    transactions: list[dict],
+    turns: list[dict],
+    summary: str = "",
+) -> str | None:
+    """Answer open-ended follow-up questions with Gemini grounded in ledger data."""
+    import ai
+
+    if not ai.is_enabled():
+        return None
+    qa = ml_rag.get_qa_system()
+    index = qa.build_index(transactions)
+    if not index.get("total_transactions"):
+        return None
+    digest = qa.context_digest(index)
+    recent_lines = [
+        f"{t.get('role', 'user')}: {t.get('content', '')}"
+        for t in turns[-6:]
+        if t.get("content")
+    ]
+    context_parts = [f"FINANCIAL SUMMARY:\n{digest}"]
+    if summary:
+        context_parts.append(f"EARLIER SUMMARY:\n{summary}")
+    if recent_lines:
+        context_parts.append("RECENT CONVERSATION:\n" + "\n".join(recent_lines))
+    context_parts.append(f"QUESTION: {question}")
+    raw = ai.chat(
+        _FREEFORM_SYSTEM,
+        "\n\n".join(context_parts),
+        timeout=12.0,
+        temperature=0.3,
+        max_output_tokens=220,
+        fast_thinking=True,
+    )
+    if not raw:
+        return None
+    cleaned = qa._clean_llm_text(raw)
+    reference = "\n".join([digest, summary, "\n".join(recent_lines)])
+    if not cleaned or qa._has_invented_amounts(reference, cleaned):
+        logger.warning("Gemini freeform reply rejected (empty or ungrounded ₹ figure)")
+        return None
+    return cleaned
 
 
 # ---------------------------------------------------------------------- #
-# Turn processing (sync — may block on local_llm HTTP calls; run in threadpool)
+# Turn processing (sync — may call Gemini REST API; run in threadpool)
 # ---------------------------------------------------------------------- #
 
 def process_turn(session: dict, question: str, transactions: list[dict], mode: str = "hybrid") -> dict:
@@ -394,10 +471,19 @@ def process_turn(session: dict, question: str, transactions: list[dict], mode: s
 
     intent = classify_intent(question)
     result = _route_intent(intent, resolved_question, transactions, mode)
-    if result.get("type") == "unknown":
-        freeform = _freeform_fallback(resolved_question, transactions, turns)
+    if result.get("type") == "unknown" and mode in ("hybrid", "llm"):
+        freeform = _freeform_fallback(
+            resolved_question, transactions, turns, session.get("summary", "")
+        )
         if freeform:
-            result = {**result, "answer": freeform, "type": "freeform"}
+            import ai
+            result = {
+                **result,
+                "answer": freeform,
+                "type": "freeform",
+                "source": "gemini",
+                "model": ai.model_name(),
+            }
     result["question"] = question
     if resolved_question != question:
         result["resolved_question"] = resolved_question

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 from app.dependencies import get_storage
 from app.cache import get_cache, invalidate_analytics_cache
+import ai
 import ml_nlp
 import ml_analytics
 import ml_goals
@@ -42,8 +43,9 @@ class GoalCreate(BaseModel):
 
 class QuestionRequest(BaseModel):
     question: str
-    # Always processed via deterministic data-grounded rules (no local LLM).
-    mode: str = "rules"
+    # "auto" (default) / "hybrid" uses Gemini when a key is configured and
+    # falls back to deterministic rules; "rules" stays strictly local.
+    mode: str = "auto"
     # Optional — when present, the question is routed through chat_engine
     # for session memory + follow-up resolution. Omitted -> identical
     # behavior to before (no new I/O), for backward compatibility.
@@ -125,13 +127,14 @@ async def ml_status():
     parser = ml_nlp.get_nlp_parser()
     classifier = ml_nlp.get_classifier()
     
+    gemini_on = ai.is_enabled()
     return {
         "nlp_parser_available": True,
         "nlp_parser_mode": "spacy" if parser and parser._initialized else "rules_fallback",
         "classifier_available": classifier._initialized if classifier else False,
-        "gemini_available": False,  # Will be updated if needed
-        "qa_llm_enabled": False,
-        "qa_llm_model": None,
+        "gemini_available": gemini_on,
+        "qa_llm_enabled": gemini_on,
+        "qa_llm_model": ai.model_name() if gemini_on else None,
     }
 
 
@@ -367,13 +370,20 @@ async def ask_question(request: QuestionRequest):
         storage = get_storage()
         transactions = await storage.all("transactions")
 
-        # Always answer using deterministic data-grounded rules (no local Ollama/LLM).
-        mode = "rules"
+        # Honor explicit "rules"; otherwise use Gemini ("hybrid"/"llm") when a
+        # key is configured and gracefully fall back to deterministic rules.
+        req_mode = (request.mode or "auto").strip().lower()
+        if req_mode == "rules":
+            mode = "rules"
+        elif req_mode in ("llm", "hybrid"):
+            mode = req_mode if ai.is_enabled() else "rules"
+        else:
+            mode = "hybrid" if ai.is_enabled() else "rules"
 
         if not request.session_id:
             qa = ml_rag.get_qa_system()
-            # answer_question may call the local LLM (blocking HTTP) — run it
-            # off the event loop so concurrent requests stay responsive.
+            # answer_question may call Gemini REST API — run it off the event
+            # loop so concurrent requests stay responsive.
             return await run_in_threadpool(
                 qa.answer_question, request.question, transactions, mode
             )

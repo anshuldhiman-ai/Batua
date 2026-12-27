@@ -311,3 +311,53 @@ def test_comparison_intent_compares_categories(client):
     assert body["right"]["label"] == "Housing/Rent"
     assert body["left"]["value"] > 0
     assert body["right"]["value"] > 0
+
+
+def test_auto_mode_uses_gemini_for_unmatched_finance_question(client):
+    from unittest.mock import patch
+
+    _seed(client)
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.model_name", return_value="gemini-3.8-flash"), \
+         patch("ai.chat", return_value="Your total income is ₹150,000 and spending is ₹46,350."):
+        r = client.post("/api/ml/qa", json={
+            "question": "How is my money looking these days",
+            "mode": "auto",
+            "session_id": "test-gemini-freeform",
+        })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["source"] == "gemini"
+    assert body["model"] == "gemini-3.8-flash"
+    assert "₹150,000" in body["answer"]
+
+
+def test_auto_mode_rejects_invented_gemini_amounts(client):
+    from unittest.mock import patch
+
+    _seed(client)
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.model_name", return_value="gemini-3.8-flash"), \
+         patch("ai.chat", return_value="You definitely spent ₹999,999 on yachts."):
+        r = client.post("/api/ml/qa", json={
+            "question": "How is my money looking these days",
+            "mode": "auto",
+            "session_id": "test-gemini-hallucination",
+        })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "999,999" not in body["answer"]
+    assert body["type"] == "unknown"
+
+
+def test_ml_status_reports_live_gemini_state(client):
+    from unittest.mock import patch
+
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.model_name", return_value="gemini-3.8-flash"):
+        r = client.get("/api/ml/ml-status")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["gemini_available"] is True
+    assert data["qa_llm_enabled"] is True
+    assert data["qa_llm_model"] == "gemini-3.8-flash"

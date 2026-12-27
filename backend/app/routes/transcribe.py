@@ -27,28 +27,39 @@ MAX_AUDIO_SIZE = 15 * 1024 * 1024  # 15MB — plenty for a short voice note
 
 
 async def _gemini_transcribe(content: bytes, mime_type: str = "audio/webm") -> str | None:
-    """Fallback audio transcription via Google Gemini Multimodal when available."""
+    """Fast audio transcription via Google Gemini Multimodal when available."""
     if not ai.is_enabled():
         return None
     try:
+        model = ai.model_name()
         b64 = base64.b64encode(content).decode("ascii")
-        prompt = (
-            "You are an accurate audio transcriber for a personal finance app. "
-            "Transcribe this short expense voice clip verbatim into English or Hinglish. "
-            "Return ONLY the exact spoken transcript without any explanations, timestamps, quotes, or markdown formatting."
-        )
+        gen_config: dict = {"temperature": 0.0, "maxOutputTokens": 120}
+        # Use the lowest-latency supported thinking config for the active model
+        # (thinkingBudget=0 on Gemini 2.5, thinkingLevel="low" on Gemini 3.x+).
+        thinking_cfg = ai.fast_thinking_config(model)
+        if thinking_cfg:
+            gen_config["thinkingConfig"] = thinking_cfg
         payload = {
             "contents": [
                 {
                     "parts": [
                         {"inline_data": {"mime_type": mime_type, "data": b64}},
-                        {"text": prompt},
+                        {
+                            "text": (
+                                "Transcribe this audio clip verbatim in English or Hinglish. "
+                                "Output only the spoken words."
+                            )
+                        },
                     ]
                 }
             ],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 150},
+            "generationConfig": gen_config,
         }
-        res = await asyncio.to_thread(ai._post, f"models/{ai.model_name()}:generateContent", payload)
+        # Use a higher timeout than chat's 4s default so uploads don't needlessly
+        # trip the 60s circuit breaker.
+        res = await asyncio.to_thread(
+            ai._post, f"models/{model}:generateContent", payload, 12.0
+        )
         if res and "candidates" in res:
             text = ai._extract_text(res)
             return text.strip() if text else None
@@ -185,13 +196,13 @@ async def transcribe_test(
 async def transcribe_audio(file: UploadFile = File(...)):
     """Transcribe an uploaded audio clip and parse it into transactions.
 
+    Uses Gemini Multimodal Audio when configured (or Whisper if installed).
     Returns {text, items, engine} where items is the same shape as /parse-nl/voice.
     """
-    if not stt.is_enabled():
+    if not stt.is_enabled() and not ai.is_enabled():
         raise HTTPException(
             503,
-            "Offline transcription isn't available. Install faster-whisper on "
-            "the server, or use the browser's built-in voice input.",
+            "Voice transcription fallback requires a Gemini API key in Settings → System.",
         )
 
     content = await file.read()
@@ -207,13 +218,21 @@ async def transcribe_audio(file: UploadFile = File(...)):
 
     raw_suffix = os.path.splitext(file.filename or "")[1].lower()
     suffix = raw_suffix if raw_suffix in {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".flac"} else ".webm"
-    mime_type = "audio/webm"
-    if suffix == ".wav":
+    raw_mime = (file.content_type or "").split(";")[0].strip().lower()
+    if raw_mime in {"audio/webm", "audio/wav", "audio/mp3", "audio/mpeg", "audio/ogg", "audio/mp4", "audio/flac"}:
+        mime_type = "audio/mp3" if raw_mime == "audio/mpeg" else raw_mime
+    elif suffix == ".wav":
         mime_type = "audio/wav"
     elif suffix == ".mp3":
         mime_type = "audio/mp3"
     elif suffix == ".ogg":
         mime_type = "audio/ogg"
+    elif suffix == ".m4a":
+        mime_type = "audio/mp4"
+    elif suffix == ".flac":
+        mime_type = "audio/flac"
+    else:
+        mime_type = "audio/webm"
 
     # 1. Try local Whisper first (100% offline, local-first)
     if stt.is_enabled():
@@ -236,7 +255,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
                 except OSError:
                     pass
 
-    # 2. Fall back to Gemini Multimodal Audio if Whisper was empty or failed
+    # 2. Gemini Multimodal Audio (works with no local Whisper model installed)
     if (not text or not text.strip()) and ai.is_enabled():
         try:
             gemini_text = await _gemini_transcribe(content, mime_type=mime_type)
