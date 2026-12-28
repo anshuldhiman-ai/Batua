@@ -114,18 +114,6 @@ export default function Settings() {
   // User guide state
   const [userGuideOpen, setUserGuideOpen] = React.useState(false);
 
-  // Gemini API key management
-  const [geminiKey, setGeminiKey] = React.useState("");
-  const [removingKey, setRemovingKey] = React.useState(false);
-  const [geminiModels, setGeminiModels] = React.useState([]);
-  const [geminiModel, setGeminiModel] = React.useState("");
-  const [savingModel, setSavingModel] = React.useState(false);
-  const [savingKey, setSavingKey] = React.useState(false);
-  const [testingKey, setTestingKey] = React.useState(false);
-  const [keyMsg, setKeyMsg] = React.useState(null);
-  const [showKey, setShowKey] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
-
   // Currency selection state
   const [currentCurrency, setCurrentCurrency] = React.useState<CurrencyConfig>(() => getActiveCurrency());
 
@@ -281,140 +269,6 @@ export default function Settings() {
     }
   }, [activeTab, fetchDbHealth]);
 
-  React.useEffect(() => {
-    api
-      .get("/settings/gemini-key")
-      .then((r) => {
-        if (r.data?.model) setGeminiModel(r.data.model);
-        if (Array.isArray(r.data?.models)) setGeminiModels(r.data.models);
-      })
-      .catch(() => {});
-  }, []);
-
-  const selectGeminiModel = async (modelId: string) => {
-    if (!modelId || modelId === geminiModel) return;
-    setSavingModel(true);
-    try {
-      const { data } = await api.put("/settings/gemini-model", { model: modelId });
-      setGeminiModel(data?.model || modelId);
-      setHealth((h) => (h ? { ...h, ai_model: data?.model || modelId } : h));
-      toast.success(`Switched Gemini model to ${modelId}`);
-    } catch {
-      toast.error("Could not switch Gemini model");
-    } finally {
-      setSavingModel(false);
-    }
-  };
-
-  const removeGeminiKey = async () => {
-    setRemovingKey(true);
-    setKeyMsg(null);
-    try {
-      await api.delete("/settings/gemini-key");
-      setGeminiKey("");
-      setHealth((h) => (h ? { ...h, ai: false } : h));
-      setKeyMsg({ type: "ok", text: "Key removed. Batua is back in local rules mode." });
-      toast.success("Gemini API key removed");
-    } catch {
-      setKeyMsg({ type: "error", text: "Could not remove the saved key." });
-      toast.error("Could not remove the saved key.");
-    } finally {
-      setRemovingKey(false);
-    }
-  };
-
-  /* ── Gemini key ── */
-
-  const saveGeminiKey = async () => {
-    const key = geminiKey.trim();
-    if (!key) {
-      setKeyMsg({ type: "error", text: "Enter a Gemini API key first." });
-      return false;
-    }
-    setSavingKey(true);
-    setKeyMsg(null);
-    try {
-      await api.put("/settings/gemini-key", { api_key: key });
-      setGeminiKey("");
-      setKeyMsg({ type: "ok", text: "Saved — Gemini is now enabled." });
-      return true;
-    } catch (e) {
-      const detail = e?.response?.data?.detail;
-      // Backend returns {reason, message} on rejection — surface the real cause.
-      const reason = detail?.reason;
-      const message = detail?.message || detail || e?.message || "Failed to save key";
-      if (reason === "invalid_key") {
-        setHealth((h) => (h ? { ...h, ai: false } : h));
-      }
-      setKeyMsg({ type: "error", text: message });
-      toast.error(message);
-      return false;
-    } finally {
-      // Refresh health in the background — a hiccup on that call must never
-      // turn a successful key save into a "Failed to save key" error.
-      api
-        .get("/")
-        .then((r) => {
-          setHealth(r.data);
-          setLastSync(Date.now());
-        })
-        .catch(() => {});
-      setSavingKey(false);
-    }
-  };
-
-  // Verify the key actually works against the live Gemini API. If the user has
-  // typed a pending key, it's saved first so the server tests the new value.
-  const testConnection = async () => {
-    if (geminiKey.trim()) {
-      const ok = await saveGeminiKey();
-      if (!ok) return;
-    }
-    setTestingKey(true);
-    setKeyMsg(null);
-    try {
-      const { data } = await api.post("/settings/gemini-key/test", null, { timeout: 20000 });
-      setHealth((h) => ({ ...h, ai: data.valid }));
-      if (data.valid) {
-        setKeyMsg({ type: "ok", text: data.message || "Gemini connection verified — AI features are live." });
-        toast.success("Gemini connection verified — AI features are live.");
-      } else {
-        setKeyMsg({ type: "error", text: data.message || "Key rejected." });
-        toast.error(data.message || "Gemini rejected this key.");
-      }
-    } catch {
-      // A correct key must not be blamed as "backend not reachable" just
-      // because Google's side hiccupped — probe the backend once to tell
-      // the two apart before showing a message.
-      let backendUp = false;
-      try {
-        await api.get("/", { timeout: 5000 });
-        backendUp = true;
-      } catch {
-        /* backend really is down */
-      }
-      const msg = backendUp
-        ? "Gemini couldn't verify the key — check the key or retry in a moment."
-        : "Backend not reachable — can't test the connection.";
-      setKeyMsg({ type: "error", text: msg });
-      toast.error(msg);
-    } finally {
-      setTestingKey(false);
-    }
-  };
-
-  const copyKey = async () => {
-    if (!geminiKey.trim()) return;
-    try {
-      await navigator.clipboard.writeText(geminiKey);
-      setCopied(true);
-      toast.success("API key copied to clipboard.");
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      toast.error("Couldn't copy — select the key manually.");
-    }
-  };
-
   const toggleBrowserMicTest = () => {
     if (!micSupported) return;
     if (micListening) {
@@ -466,13 +320,6 @@ export default function Settings() {
       micRecRef.current?.abort?.();
     };
   }, []);
-
-  const replaceKey = () => {
-    setGeminiKey("");
-    setKeyMsg(null);
-    requestAnimationFrame(() => document.getElementById("gemini-key-input")?.focus());
-    toast.info("Paste your new Gemini API key above.");
-  };
 
   /* ── Categories ── */
 
@@ -1034,28 +881,7 @@ export default function Settings() {
               </div>
 
               {/* ── Gemini AI — the premium card, full-width ── */}
-              <GeminiCard
-                health={health}
-                connected={connected}
-                geminiKey={geminiKey}
-                setGeminiKey={setGeminiKey}
-                showKey={showKey}
-                setShowKey={setShowKey}
-                savingKey={savingKey}
-                testingKey={testingKey}
-                removingKey={removingKey}
-                keyMsg={keyMsg}
-                copied={copied}
-                models={geminiModels}
-                activeModel={geminiModel}
-                savingModel={savingModel}
-                onSelectModel={selectGeminiModel}
-                onSave={saveGeminiKey}
-                onTest={testConnection}
-                onCopy={copyKey}
-                onReplace={replaceKey}
-                onRemove={removeGeminiKey}
-              />
+              <GeminiCard health={health} onHealthChange={setHealth} />
 
               {/* ── Database Storage & Maintenance ── */}
               <Panel>
