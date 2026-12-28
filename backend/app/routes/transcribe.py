@@ -202,7 +202,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
     if not stt.is_enabled() and not ai.is_enabled():
         raise HTTPException(
             503,
-            "Voice transcription fallback requires a Gemini API key in Settings → System.",
+            "Voice transcription fallback requires a Gemini API key in Settings → Assistant & Voice.",
         )
 
     content = await file.read()

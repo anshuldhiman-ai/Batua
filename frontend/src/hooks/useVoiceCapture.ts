@@ -343,12 +343,12 @@ export function useVoiceCapture({
       const messages: Record<string, string> = {
         "not-allowed": "Microphone permission denied. Allow it in your browser settings.",
         "service-not-allowed":
-          "Speech service blocked. Add a Gemini API key in Settings → System to enable voice fallback, or use Chrome or Edge.",
+          "Speech service blocked. Add a Gemini API key in Settings → Assistant & Voice to enable voice fallback, or use Chrome or Edge.",
         "no-speech": "Didn't catch any speech. Tap the mic and speak clearly.",
         "audio-capture": "No working microphone was detected.",
         network: salvaged
           ? ""
-          : "This browser blocked or could not reach its cloud speech service (common in Brave, WebViews, or behind a VPN or ad blocker). Add a Gemini API key in Settings → System for automatic voice fallback, or type your entry.",
+          : "This browser blocked or could not reach its cloud speech service (common in Brave, WebViews, or behind a VPN or ad blocker). Add a Gemini API key in Settings → Assistant & Voice for automatic voice fallback, or type your entry.",
         "language-not-supported": "Speech recognition language is not supported in this browser.",
       };
       const msg = code in messages ? messages[code] : `Voice input error (${code})`;
@@ -406,7 +406,7 @@ export function useVoiceCapture({
       canRecordAudio();
 
     if (!supported) {
-      toast.error("Voice input requires Chrome or Edge, or a Gemini API key in Settings → System.");
+      toast.error("Voice input requires Chrome or Edge, or a Gemini API key in Settings → Assistant & Voice.");
       return;
     }
 

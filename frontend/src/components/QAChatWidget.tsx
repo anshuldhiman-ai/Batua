@@ -447,7 +447,7 @@ export default function QAChatWidget() {
                   </p>
                 ) : (
                   <Link
-                    to="/settings"
+                    to="/settings?tab=ai"
                     onClick={() => setOpen(false)}
                     className="flex items-center gap-1 truncate text-[11px] text-muted-foreground transition-colors hover:text-primary"
                   >

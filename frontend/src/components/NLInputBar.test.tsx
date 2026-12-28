@@ -657,7 +657,7 @@ describe("NLInputBar Component", () => {
       lastRecognition.onerror({ error: "network" });
 
       expect(toast.error).toHaveBeenCalledWith(
-        expect.stringMatching(/Settings → System/i),
+        expect.stringMatching(/Settings → Assistant & Voice/i),
         expect.any(Object)
       );
     });

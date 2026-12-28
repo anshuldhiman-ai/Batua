@@ -2,7 +2,7 @@ import React from "react";
 import { Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ThemeContext } from "@/App";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -40,9 +40,21 @@ export default function Settings() {
     React.useContext(ThemeContext);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const customActive = accent === CUSTOM_ACCENT;
 
-  const [activeTab, setActiveTab] = React.useState("appearance");
+  const validTabIds = React.useMemo(() => new Set(TABS.map((t) => t.id)), []);
+  const urlTab = searchParams.get("tab") || "";
+  const activeTab = validTabIds.has(urlTab) ? urlTab : "appearance";
+  const setActiveTab = React.useCallback(
+    (tabId: string) => {
+      const next = new URLSearchParams(searchParams);
+      if (tabId === "appearance") next.delete("tab");
+      else next.set("tab", tabId);
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
   const [health, setHealth] = React.useState<any>(null);
   const [chatSessionId] = useLocalStorage("batua-chat-session-id", null);
   const [userGuideOpen, setUserGuideOpen] = React.useState(false);
