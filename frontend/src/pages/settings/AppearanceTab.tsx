@@ -47,10 +47,10 @@ export default function AppearanceTab({
                   data-testid={`settings-theme-${m.id}`}
                   data-settings-theme-toggle=""
                   className={cn(
-                    "group flex items-center gap-3 rounded-xl border p-4 text-left transition-all duration-200",
+                    "group flex cursor-pointer items-center gap-3 rounded-xl p-4 text-left transition-colors duration-150 ease-decel active:scale-[0.98]",
                     active
-                      ? "border-primary/40 bg-primary/5 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.15)]"
-                      : "border-border/60 hover:border-border hover:bg-muted/40"
+                      ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
+                      : "bg-muted/30 hover:bg-muted/55"
                   )}
                 >
                   <span
@@ -139,7 +139,7 @@ export default function AppearanceTab({
 
         {/* Live preview — repaints instantly when an accent is picked,
             so the choice is felt on this page, not just elsewhere. */}
-        <div className="rounded-xl border border-border/50 bg-muted/30 p-4">
+        <div className="rounded-xl bg-muted/35 p-4">
           <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             Preview
           </div>
@@ -164,8 +164,10 @@ export default function AppearanceTab({
         {/* Base Currency */}
         <div className="border-t border-border/50 pt-6">
           <div className="mb-1 text-sm font-medium">Base Currency</div>
-          <div className="mb-3 text-xs text-muted-foreground">Select your primary currency format and locale for all transactions and statements.</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5" data-testid="currency-picker">
+          <div className="mb-3 text-xs text-muted-foreground [text-wrap:pretty]">
+            Select your primary currency format and locale for transactions and statements.
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4" data-testid="currency-picker">
             {SUPPORTED_CURRENCIES.map((c) => {
               const active = currentCurrency?.code === c.code;
               return (
@@ -176,15 +178,17 @@ export default function AppearanceTab({
                   aria-pressed={active}
                   data-testid={`currency-select-${c.code}`}
                   className={cn(
-                    "group flex flex-col items-center justify-center gap-1.5 rounded-xl border p-3 text-center transition-all duration-200",
+                    "group flex cursor-pointer items-center gap-3 rounded-xl px-3.5 py-3 text-left transition-colors duration-150 ease-decel active:scale-[0.98]",
                     active
-                      ? "border-primary/50 bg-primary/10 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.2)] text-primary font-medium ring-1 ring-primary/30"
-                      : "border-border/60 hover:border-border hover:bg-muted/40 text-foreground"
+                      ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/30"
+                      : "bg-muted/30 text-foreground hover:bg-muted/55"
                   )}
                 >
-                  <span className="text-xl" role="img" aria-label={c.label}>{c.flag}</span>
-                  <span className="text-sm font-bold tracking-tight">{c.symbol} {c.code}</span>
-                  <span className="text-[11px] text-muted-foreground truncate max-w-full">{c.label}</span>
+                  <span className="text-lg shrink-0" role="img" aria-label={c.label}>{c.flag}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-mono text-sm font-semibold tracking-tight">{c.symbol} {c.code}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{c.label}</span>
+                  </span>
                 </button>
               );
             })}

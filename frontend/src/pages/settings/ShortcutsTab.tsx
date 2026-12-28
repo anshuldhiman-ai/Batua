@@ -1,5 +1,5 @@
 import React from "react";
-import { Palette, Keyboard } from "lucide-react";
+import { Keyboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel, PanelHeader, PanelContent } from "./primitives";
 
@@ -58,7 +58,7 @@ export default function ShortcutsTab() {
               {actionShortcuts.map((item) => (
                 <div
                   key={item.description}
-                  className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/20 px-3.5 py-2.5 text-xs"
+                  className="flex items-center justify-between rounded-xl bg-muted/35 px-3.5 py-2.5 text-xs"
                 >
                   <span className="font-medium text-foreground">{item.description}</span>
                   <div className="flex items-center gap-1 shrink-0 ml-2">
@@ -85,7 +85,7 @@ export default function ShortcutsTab() {
               {navigationShortcuts.map((item) => (
                 <div
                   key={item.description}
-                  className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/20 px-3.5 py-2.5 text-xs"
+                  className="flex items-center justify-between rounded-xl bg-muted/35 px-3.5 py-2.5 text-xs"
                 >
                   <span className="font-medium text-foreground">{item.description}</span>
                   <div className="flex items-center gap-1 shrink-0 ml-2">
@@ -103,15 +103,15 @@ export default function ShortcutsTab() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-xs text-muted-foreground flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/5 px-4 py-3 text-xs text-muted-foreground">
             <span>
-              💡 Pressing <kbd className="rounded border border-primary/30 bg-primary/10 px-1 font-mono text-primary font-semibold">?</kbd> at any time opens the comprehensive User Guide with interactive walkthroughs.
+              Press <kbd className="rounded border border-primary/30 bg-primary/10 px-1 font-mono font-semibold text-primary">?</kbd> at any time to open the User Guide.
             </span>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => window.dispatchEvent(new CustomEvent("shortcut:show-help"))}
-              className="text-xs text-primary hover:text-primary"
+              className="h-8 text-xs text-primary hover:text-primary active:scale-[0.98]"
             >
               Open Guide
             </Button>
