@@ -50,7 +50,7 @@ import { cn } from "@/lib/utils";
 /* ------------------------------------------------------------------ */
 
 const USERNAME_MIN = 3;
-const PASSWORD_MIN = 4;
+const PASSWORD_MIN = 12;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Client-side attempt limiter against local brute-force attempts. */
@@ -63,9 +63,9 @@ const INK_3 = "#8FA396";
 
 /** The three trust pillars under the headline. */
 const PILLARS: { icon: LucideIcon; title: string; desc: string }[] = [
-  { icon: Lock, title: "100% Offline", desc: "Your data, local only" },
-  { icon: Zap, title: "Instant Access", desc: "No cloud sync needed" },
-  { icon: ShieldCheck, title: "Bank-Grade Security", desc: "AES-256 Encryption" },
+  { icon: Lock, title: "Local-First", desc: "Your data, local only" },
+  { icon: Zap, title: "Offline Ready", desc: "No cloud sync needed" },
+  { icon: ShieldCheck, title: "Vault Security", desc: "AES-256 Encryption" },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -895,8 +895,6 @@ export default function LoginPage() {
       if (form.password !== form.confirm) {
         errors.confirm = "Passwords do not match";
       }
-    } else if (form.password.length < PASSWORD_MIN) {
-      errors.password = `Password must be at least ${PASSWORD_MIN} characters`;
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
