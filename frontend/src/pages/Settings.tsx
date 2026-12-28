@@ -38,7 +38,6 @@ import { ThemeContext } from "@/App";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { CUSTOM_ACCENT } from "@/lib/themes";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -48,7 +47,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { useAuth } from "@/components/Auth";
 import {
   api,
   getActiveCurrency,
@@ -61,7 +59,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import UserGuide from "@/components/UserGuide";
 import { parseBackupFile } from "@/lib/backupValidation";
 import { Pill, Panel, PanelHeader, PanelContent, PanelFooter, MetricRow, metricValue, metricPct, formatUptime, MetricBar, useFade, ActionRow, EndpointRow } from "./settings/primitives";
-import { TABS, ENDPOINTS, REPO_URL, SECURITY_FEATURES } from "./settings/constants";
+import { TABS, ENDPOINTS, REPO_URL } from "./settings/constants";
 import ShortcutsTab from "./settings/ShortcutsTab";
 import AppearanceTab from "./settings/AppearanceTab";
 import GeminiCard from "./settings/GeminiCard";
@@ -85,7 +83,6 @@ import GeminiCard from "./settings/GeminiCard";
 export default function Settings() {
   const { theme, toggle, accent, setAccent, customColor, setCustomColor } =
     React.useContext(ThemeContext);
-  const { changePassword, logout } = useAuth();
   const queryClient = useQueryClient();
   const customActive = accent === CUSTOM_ACCENT;
   const [activeTab, setActiveTab] = React.useState("appearance");
@@ -116,13 +113,6 @@ export default function Settings() {
   
   // User guide state
   const [userGuideOpen, setUserGuideOpen] = React.useState(false);
-
-  // Change password form state
-  const [pwCurrent, setPwCurrent] = React.useState("");
-  const [pwNew, setPwNew] = React.useState("");
-  const [pwConfirm, setPwConfirm] = React.useState("");
-  const [pwSaving, setPwSaving] = React.useState(false);
-  const [pwMsg, setPwMsg] = React.useState<{ type: "ok" | "error"; text: string } | null>(null);
 
   // Gemini API key management
   const [geminiKey, setGeminiKey] = React.useState("");
@@ -210,7 +200,6 @@ export default function Settings() {
         });
     };
     check();
-    loadCategories();
     // Re-ping every few seconds so the Server status always reflects whether
     // the backend is actually reachable — EXCEPT while the System tab is open,
     // where the 3s metrics poll below already covers connectivity. Pausing here
@@ -222,6 +211,13 @@ export default function Settings() {
       clearInterval(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  // Load categories once when the Data tab is visited (or on first need).
+  React.useEffect(() => {
+    if (activeTab === "data") {
+      loadCategories();
+    }
   }, [activeTab]);
 
   // Poll live system metrics while the System tab is open. Uses exponential
@@ -249,7 +245,7 @@ export default function Settings() {
         if (!active) return;
         setMetrics(data);
         // Keep the header status pill accurate while the root health poller is
-        // paused on this tab — a successful metrics read proves the backend is up.
+        // paused on this tab — never drop existing ai/storage fields if loaded.
         setHealth((h) => (h && !h.error ? h : { app: "Batua", status: "live" }));
         setLastSync(Date.now());
         fails = 0;
@@ -502,8 +498,8 @@ export default function Settings() {
     }
   };
 
-  const startEditCategory = (cat) => {
-    setEditingCategory({ ...cat });
+  const startEditCategory = (cat: string) => {
+    setEditingCategory({ name: cat, newName: cat });
   };
 
   const saveCategoryRename = async () => {
@@ -673,7 +669,17 @@ export default function Settings() {
       ? "Remote database"
       : "Checking…";
 
-  const syncLabel = lastSync ? "just now" : connected ? "just now" : "unavailable";
+  const serverHost = (() => {
+    const raw = String((import.meta as any).env?.VITE_BACKEND_URL || "").trim();
+    if (raw) {
+      try {
+        return new URL(raw).host;
+      } catch {
+        return raw.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      }
+    }
+    return typeof window !== "undefined" ? window.location.host : "—";
+  })();
 
   // Open the in-app, theme-matched API reference (not the stock Swagger UI).
   const navigate = useNavigate();
@@ -683,23 +689,23 @@ export default function Settings() {
 
   return (
     <div className="page-enter space-y-6">
-      {/* ══ Header — title, subtitle + live system cluster ══ */}
-      <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+      {/* ══ Header — title, subtitle + live status pill ══ */}
+      <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="flex items-start gap-3.5">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.15)]">
             <Settings2 className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-display text-xl font-bold tracking-wide uppercase md:text-2xl">
+            <h1 className="font-display text-xl font-bold tracking-wide uppercase md:text-2xl [text-wrap:balance]">
               Settings
             </h1>
-            <p className="mt-0.5 max-w-md text-sm leading-relaxed text-muted-foreground">
-              Manage application preferences, AI integrations and backend services.
+            <p className="mt-0.5 max-w-md text-sm leading-relaxed text-muted-foreground [text-wrap:pretty]">
+              Manage preferences, AI integrations, data, and backend services.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-3">
           {health === null ? (
             <Pill tone="amber" dot pulse label="Checking…" data-testid="settings-health-checking" />
           ) : connected ? (
@@ -707,23 +713,12 @@ export default function Settings() {
               tone="emerald"
               dot
               pulse
-              label="All systems operational"
+              label="Connected"
               data-testid="settings-health-ok"
             />
           ) : (
             <Pill tone="rose" dot label="Backend offline" data-testid="settings-health-error" />
           )}
-          <div className="hidden h-8 w-px bg-border sm:block" aria-hidden="true" />
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Landmark className="h-3.5 w-3.5" />
-            Environment:
-            <span className="font-semibold text-foreground">Local</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Timer className="h-3.5 w-3.5" />
-            Last synced
-            <span className="font-semibold text-foreground">{syncLabel}</span>
-          </div>
         </div>
       </header>
 
@@ -944,7 +939,7 @@ export default function Settings() {
                     />
                     <MetricRow icon={Timer} label="Server uptime" value={formatUptime(metrics?.uptime_seconds)} />
                     <MetricRow icon={FileCode2} label="Version" value={`${health?.app || "Batua"} v1.0.0`} />
-                    <MetricRow icon={Globe} label="Server IP" value="127.0.0.1:8001" />
+                    <MetricRow icon={Globe} label="Server host" value={serverHost} />
 
                     {/* Live system metrics — real host + backend usage. */}
                     <div className="mt-5 rounded-xl bg-muted/40 px-3 py-3 ring-1 ring-inset ring-border/40">
@@ -1108,88 +1103,12 @@ export default function Settings() {
                     buttonDisabled={vacuuming}
                   />
                 </PanelContent>
-                <PanelFooter className="justify-between">
-                  <p className="text-xs text-muted-foreground">
-                    Account recovery codes have moved to your profile menu.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={REPO_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={buttonVariants({ variant: "ghost", size: "sm" })}
-                    >
-                      <Github className="h-4 w-4" /> GitHub
-                    </a>
-                    <Button variant="outline" size="sm" onClick={openDocs}>
-                      <BookOpen className="h-4 w-4" /> API docs
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={downloadBackup}>
-                      <Download className="h-4 w-4" /> Download backup
-                    </Button>
-                  </div>
-                </PanelFooter>
-              </Panel>
-
-              {/* ── Security Summary ── */}
-              <Panel>
-                <div className="grid gap-px overflow-hidden sm:grid-cols-2 lg:grid-cols-4">
-                  {SECURITY_FEATURES.map((f) => {
-                    const Icon = f.icon;
-                    return (
-                      <div
-                        key={f.title}
-                        className="group flex flex-col gap-3 bg-card p-6 transition-colors hover:bg-muted/30"
-                      >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform duration-200 group-hover:-translate-y-0.5">
-                          <Icon className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <div className="text-sm font-semibold">{f.title}</div>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{f.desc}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
               </Panel>
             </div>
           )}
 
           {activeTab === "data" && (
             <div className="space-y-6">
-              {/* Runtime configuration */}
-              <Panel>
-                <PanelHeader
-                  icon={Landmark}
-                  title="Runtime"
-                  desc="Your current runtime configuration."
-                />
-                <PanelContent className="space-y-1">
-                  <MetricRow
-                    icon={Landmark}
-                    label="Active Currency"
-                    value={`${currentCurrency.label} (${currentCurrency.symbol}) — ${currentCurrency.code}`}
-                    pill="blue"
-                    pillDot
-                  />
-                  <MetricRow
-                    icon={Database}
-                    label="Storage backend"
-                    value={storageLabel}
-                    pill={connected ? "emerald" : "neutral"}
-                    pillDot
-                  />
-                  <MetricRow
-                    icon={Bot}
-                    label="AI insights (Gemini)"
-                    value={health ? (health.ai ? "Connected" : "Rule-based fallback") : "…"}
-                    pill={health?.ai ? "violet" : connected ? "neutral" : "neutral"}
-                    pillDot
-                  />
-                </PanelContent>
-              </Panel>
-
               {/* Backup & Restore */}
               <Panel>
                 <PanelHeader
@@ -1266,7 +1185,7 @@ export default function Settings() {
                     title="GitHub Repository"
                     desc="Report issues, view source code, or contribute to the project."
                     buttonLabel="Visit"
-                    onAction={() => window.open("https://github.com/anshuldhiman-ai/Batua", "_blank")}
+                    onAction={() => window.open(REPO_URL, "_blank", "noopener,noreferrer")}
                   />
                 </PanelContent>
               </Panel>
@@ -1361,15 +1280,6 @@ export default function Settings() {
                     buttonTestid="clear-all-btn"
                     onAction={() => setConfirmOpen(true)}
                     buttonVariant="destructive"
-                  />
-                  <ActionRow
-                    destructive
-                    icon={RotateCcw}
-                    title="Clear conversation memory"
-                    desc="Resets the finance assistant's chat history and follow-up context."
-                    buttonLabel="Clear chat"
-                    buttonTestid="clear-chat-memory-btn"
-                    onAction={() => setChatClearOpen(true)}
                   />
                 </PanelContent>
               </Panel>
