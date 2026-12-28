@@ -37,6 +37,9 @@ def storage_backend_name():
 @pytest.fixture
 def client(test_storage, storage_backend_name):
     import server
+    from app.rate_limiter import reset_all_rate_limits
+
+    reset_all_rate_limits()
 
     # Patch storage.create_storage so lifespan registers test_storage
     async def mock_create():
@@ -45,3 +48,4 @@ def client(test_storage, storage_backend_name):
     with patch("storage.create_storage", side_effect=mock_create):
         with TestClient(server.app) as c:
             yield c
+    reset_all_rate_limits()

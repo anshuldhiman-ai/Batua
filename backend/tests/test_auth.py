@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 CRED = {
     "username": "anshuldhiman-ai",
     "email": "anshuldhimanbadmosh2007@gmail.com",
-    "password": "1947",
+    "password": "1947BatuaSafe",
 }
 
 
@@ -138,7 +138,7 @@ def test_recovery_token_resets_password(client):
 
     # Exchange it for a new password
     reset = client.post(
-        "/api/auth/reset", json={"token": token, "new_password": "new-pass-99"}
+        "/api/auth/reset", json={"token": token, "new_password": "new-pass-999"}
     )
     assert reset.status_code == 200, reset.text
 
@@ -149,7 +149,7 @@ def test_recovery_token_resets_password(client):
     assert old.status_code == 401
     new = client.post(
         "/api/auth/login",
-        json={"username": CRED["username"], "password": "new-pass-99"},
+        json={"username": CRED["username"], "password": "new-pass-999"},
     )
     assert new.status_code == 200
 
@@ -161,9 +161,9 @@ def test_recovery_token_is_single_use(client):
         json={"username": CRED["username"], "password": CRED["password"]},
     ).json()["token"]
 
-    first = client.post("/api/auth/reset", json={"token": token, "new_password": "second-pass"})
+    first = client.post("/api/auth/reset", json={"token": token, "new_password": "second-pass-2"})
     assert first.status_code == 200
-    replay = client.post("/api/auth/reset", json={"token": token, "new_password": "third-pass"})
+    replay = client.post("/api/auth/reset", json={"token": token, "new_password": "third-pass-3"})
     assert replay.status_code == 401
 
 
@@ -224,7 +224,7 @@ def test_change_password_roundtrip(client):
     _register(client)
     response = client.post(
         "/api/auth/change-password",
-        json={"current_password": CRED["password"], "new_password": "new-pass-99"},
+        json={"current_password": CRED["password"], "new_password": "new-pass-999"},
     )
     assert response.status_code == 200, response.text
     # Old password is dead, new one works
@@ -235,7 +235,7 @@ def test_change_password_roundtrip(client):
     assert old.status_code == 401
     new = client.post(
         "/api/auth/login",
-        json={"username": CRED["username"], "password": "new-pass-99"},
+        json={"username": CRED["username"], "password": "new-pass-999"},
     )
     assert new.status_code == 200
 
@@ -244,7 +244,7 @@ def test_change_password_rejects_wrong_current(client):
     _register(client)
     response = client.post(
         "/api/auth/change-password",
-        json={"current_password": "not-the-password", "new_password": "new-pass-99"},
+        json={"current_password": "not-the-password", "new_password": "new-pass-999"},
     )
     assert response.status_code == 401
 

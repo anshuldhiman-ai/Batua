@@ -64,3 +64,11 @@ def reset_rate_limit(request: Request, scope: str) -> None:
     ip = _client_ip(request)
     key = f"{scope}:{ip}"
     _rate_limits.pop(key, None)
+
+
+def reset_all_rate_limits() -> None:
+    """Clear process-local rate-limit state.
+
+    Primarily used by test fixtures and administrative process restarts.
+    """
+    _rate_limits.clear()

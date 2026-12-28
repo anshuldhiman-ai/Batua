@@ -89,7 +89,7 @@ def _verify_password(password: str, stored_hash: str) -> bool:
 # Request models
 # --------------------------------------------------------------------------- #
 
-MIN_PASSWORD_LEN = 4
+MIN_PASSWORD_LEN = 12
 
 
 class RegisterRequest(BaseModel):

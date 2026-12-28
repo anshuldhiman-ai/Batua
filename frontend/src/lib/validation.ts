@@ -68,15 +68,15 @@ export function validateEmail(email: string): { valid: boolean; error?: string }
 
 /**
  * Validate password strength
- * Must be at least 4 characters
+ * Must be at least 12 characters
  */
 export function validatePassword(password: string): { valid: boolean; error?: string } {
   if (!password || password.length === 0) {
     return { valid: false, error: 'Password is required' };
   }
   
-  if (password.length < 4) {
-    return { valid: false, error: 'Password must be at least 4 characters' };
+  if (password.length < 12) {
+    return { valid: false, error: 'Password must be at least 12 characters' };
   }
   
   if (password.length > 128) {
