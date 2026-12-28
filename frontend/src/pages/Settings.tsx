@@ -63,6 +63,7 @@ import { TABS, ENDPOINTS, REPO_URL } from "./settings/constants";
 import ShortcutsTab from "./settings/ShortcutsTab";
 import AppearanceTab from "./settings/AppearanceTab";
 import AssistantTab from "./settings/AssistantTab";
+import DataTab from "./settings/DataTab";
 
 /* ────────────────────────────────────────────────────────────────
    Settings — premium, enterprise-grade preferences page.
@@ -93,15 +94,6 @@ export default function Settings() {
   const [metrics, setMetrics] = React.useState(null);
   const [chatSessionId] = useLocalStorage("batua-chat-session-id", null);
 
-  // Custom categories state
-  const [categories, setCategories] = React.useState([]);
-  const [customCategories, setCustomCategories] = React.useState([]);
-  const [newCategoryName, setNewCategoryName] = React.useState("");
-  const [editingCategory, setEditingCategory] = React.useState(null);
-  const [deleteCategoryOpen, setDeleteCategoryOpen] = React.useState(false);
-  const [categoryToDelete, setCategoryToDelete] = React.useState(null);
-  const [reassignTo, setReassignTo] = React.useState("");
-  
   // User guide state
   const [userGuideOpen, setUserGuideOpen] = React.useState(false);
 
@@ -115,10 +107,9 @@ export default function Settings() {
     toast.success(`Currency changed to ${updated.label} (${updated.symbol})`);
   };
 
-  // Database storage maintenance & demo data seeder
+  // Database storage maintenance
   const [dbHealth, setDbHealth] = React.useState<any>(null);
   const [vacuuming, setVacuuming] = React.useState(false);
-  const [seeding, setSeeding] = React.useState(false);
 
   const fetchDbHealth = React.useCallback(async () => {
     try {
@@ -139,19 +130,6 @@ export default function Settings() {
       toast.error(err.response?.data?.detail || "Failed to optimize database");
     } finally {
       setVacuuming(false);
-    }
-  };
-
-  const handleSeedDemoData = async () => {
-    setSeeding(true);
-    try {
-      const { data } = await api.post("/settings/seed-demo-data");
-      queryClient.invalidateQueries();
-      toast.success(data?.message || "Sample portfolio data loaded with 35+ transactions!");
-    } catch (err: any) {
-      toast.error(err.response?.data?.detail || "Failed to seed demo data");
-    } finally {
-      setSeeding(false);
     }
   };
 
@@ -190,13 +168,6 @@ export default function Settings() {
       clearInterval(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
-
-  // Load categories once when the Data tab is visited (or on first need).
-  React.useEffect(() => {
-    if (activeTab === "data") {
-      loadCategories();
-    }
   }, [activeTab]);
 
   // Poll live system metrics while the System tab is open. Uses exponential
@@ -260,153 +231,17 @@ export default function Settings() {
     }
   }, [activeTab, fetchDbHealth]);
 
-  /* ── Categories ── */
-
-  const loadCategories = async () => {
-    try {
-      const { data } = await api.get("/categories/");
-      setCategories(data.categories || []);
-      setCustomCategories(data.custom || []);
-    } catch (e) {
-      console.error("Failed to load categories", e);
-    }
-  };
-
-  const addCategory = async () => {
-    if (!newCategoryName.trim()) return;
-    try {
-      await api.post("/categories/add", { name: newCategoryName.trim() });
-      toast.success(`Category "${newCategoryName}" added`);
-      setNewCategoryName("");
-      loadCategories();
-    } catch (e) {
-      toast.error(e.response?.data?.detail || "Failed to add category");
-    }
-  };
-
-  const startEditCategory = (cat: string) => {
-    setEditingCategory({ name: cat, newName: cat });
-  };
-
-  const saveCategoryRename = async () => {
-    if (!editingCategory || !editingCategory.newName?.trim()) return;
-    try {
-      await api.post("/categories/rename", {
-        old_name: editingCategory.name,
-        new_name: editingCategory.newName.trim(),
-      });
-      toast.success(`Category renamed to "${editingCategory.newName}"`);
-      setEditingCategory(null);
-      loadCategories();
-    } catch (e) {
-      toast.error(e.response?.data?.detail || "Failed to rename category");
-    }
-  };
-
-  const startDeleteCategory = (cat) => {
-    setCategoryToDelete(cat);
-    setReassignTo("Other");
-    setDeleteCategoryOpen(true);
-  };
-
-  const confirmDeleteCategory = async () => {
-    if (!categoryToDelete || !reassignTo) return;
-    try {
-      await api.post("/categories/delete", {
-        name: categoryToDelete,
-        reassign_to: reassignTo,
-      });
-      toast.success(`Category "${categoryToDelete}" deleted and reassigned`);
-      setDeleteCategoryOpen(false);
-      setCategoryToDelete(null);
-      loadCategories();
-    } catch (e) {
-      toast.error(e.response?.data?.detail || "Failed to delete category");
-    }
-  };
-
-  /* ── Data / backup ── */
+  /* ── Data ── */
 
   const clearAll = async () => {
     try {
       await api.delete("/transactions/", { params: { confirm: "CONFIRM_DELETE_ALL" } });
       setConfirmOpen(false);
       setConfirmText("");
-      // Drop every cached dataset derived from transactions — otherwise the
-      // Dashboard/Transactions keep showing the rows we just deleted (there is
-      // no default staleTime and refetchOnWindowFocus is off).
       queryClient.invalidateQueries();
       toast.success("All transactions cleared");
     } catch (e) {
-      // Surface the failure instead of leaving an unhandled promise rejection
-      // with no user feedback.
       toast.error(e.response?.data?.detail || "Failed to clear transactions");
-    }
-  };
-
-  const [restoring, setRestoring] = React.useState(false);
-  const restoreInputRef = React.useRef(null);
-  // Restore confirmation — staged pending data + typed keyword, mirroring the
-  // delete flow so the destructive restore is never a browser-native confirm().
-  const [restorePending, setRestorePending] = React.useState(null);
-  const [restoreText, setRestoreText] = React.useState("");
-
-  const downloadBackup = async () => {
-    try {
-      const { data } = await api.get("/backup");
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `batua-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success(
-        `Backup downloaded — ${data.transactions?.length ?? 0} transactions, ${data.budgets?.length ?? 0} budgets`
-      );
-    } catch {
-      toast.error("Could not create backup");
-    }
-  };
-
-  const restoreBackup = async (file) => {
-    if (!file) return;
-    setRestoring(true);
-    try {
-      const result = await parseBackupFile(file);
-      if (!result.valid) {
-        throw new Error(result.error || "Invalid backup file");
-      }
-      if (result.warnings?.length) {
-        result.warnings.forEach((w) => toast.warning(w));
-      }
-      // Stage the validated backup and ask for typed confirmation — same guardrail
-      // as the destructive delete flow, never a browser-native confirm().
-      setRestorePending(result.data);
-      setRestoreText("");
-    } catch (e) {
-      toast.error(e?.response?.data?.detail || e.message || "Restore failed");
-    } finally {
-      setRestoring(false);
-      if (restoreInputRef.current) restoreInputRef.current.value = "";
-    }
-  };
-
-  const confirmRestore = async () => {
-    if (!restorePending) return;
-    try {
-      const { data } = await api.post("/restore", restorePending);
-      setRestorePending(null);
-      setRestoreText("");
-      toast.success(
-        `Restored ${data.transactions} transactions and ${data.budgets} budgets` +
-          (data.skipped ? ` · skipped ${data.skipped} invalid rows` : "")
-      );
-      // Every page caches derived data — a clean reload is the honest way
-      // to make the whole app reflect the restored dataset.
-      setTimeout(() => window.location.reload(), 900);
-    } catch (e) {
-      toast.error(e?.response?.data?.detail || e.message || "Restore failed");
     }
   };
 
@@ -767,182 +602,10 @@ export default function Settings() {
           )}
 
           {activeTab === "data" && (
-            <div className="space-y-6">
-              {/* Backup & Restore */}
-              <Panel>
-                <PanelHeader
-                  icon={HardDrive}
-                  title="Backup & Restore"
-                  desc="Export everything to a file, or load a previous backup."
-                />
-                <PanelContent className="space-y-1">
-                  <ActionRow
-                    icon={Download}
-                    title="Download full backup"
-                    desc="One JSON file with every transaction and budget — keep it anywhere, restore it on any machine."
-                    buttonLabel="Backup"
-                    buttonTestid="backup-download-btn"
-                    onAction={downloadBackup}
-                  />
-                  <ActionRow
-                    icon={UploadCloud}
-                    title="Restore from backup"
-                    desc="Load a previously downloaded backup file. Replaces all current data."
-                    buttonLabel={restoring ? "Restoring…" : "Restore"}
-                    buttonTestid="backup-restore-btn"
-                    onAction={() => restoreInputRef.current?.click()}
-                    buttonDisabled={restoring}
-                  />
-                </PanelContent>
-                <input
-                  ref={restoreInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  className="hidden"
-                  onChange={(e) => restoreBackup(e.target.files?.[0])}
-                  data-testid="backup-restore-input"
-                />
-              </Panel>
-
-              {/* Sample Portfolio Dataset */}
-              <Panel>
-                <PanelHeader
-                  icon={Database}
-                  title="Sample Portfolio Dataset"
-                  desc="Preload curated transactions, budgets, and goals to demonstrate full app capabilities."
-                />
-                <PanelContent className="space-y-1">
-                  <ActionRow
-                    icon={Database}
-                    title="Seed Sample Portfolio Data"
-                    desc="Populate account with 35+ realistic transactions across income, dining, groceries, tech, goals, and budgets. Ideal for demonstrations and recruiter walkthroughs."
-                    buttonLabel={seeding ? "Seeding…" : "Seed Sample Data"}
-                    buttonTestid="seed-demo-data-btn"
-                    onAction={handleSeedDemoData}
-                    buttonDisabled={seeding}
-                  />
-                </PanelContent>
-              </Panel>
-
-              {/* Help & Support */}
-              <Panel>
-                <PanelHeader
-                  icon={HelpCircle}
-                  title="Help & Support"
-                  desc="Learn how to use Batua effectively."
-                />
-                <PanelContent className="space-y-1">
-                  <ActionRow
-                    icon={BookOpen}
-                    title="User Guide"
-                    desc="Comprehensive guide to all features and keyboard shortcuts."
-                    buttonLabel="Open Guide"
-                    onAction={() => setUserGuideOpen(true)}
-                  />
-                  <ActionRow
-                    icon={Github}
-                    title="GitHub Repository"
-                    desc="Report issues, view source code, or contribute to the project."
-                    buttonLabel="Visit"
-                    onAction={() => window.open(REPO_URL, "_blank", "noopener,noreferrer")}
-                  />
-                </PanelContent>
-              </Panel>
-
-              {/* Custom Categories */}
-              <Panel>
-                <PanelHeader
-                  icon={Tags}
-                  title="Custom Categories"
-                  desc="Add your own tags for grouping transactions."
-                />
-                <PanelContent className="space-y-4">
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="New category name"
-                      value={newCategoryName}
-                      onChange={(e) => setNewCategoryName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && addCategory()}
-                      data-testid="new-category-input"
-                      className="h-11 rounded-xl"
-                    />
-                    <Button onClick={addCategory} data-testid="add-category-btn" className="h-11 rounded-xl px-5">
-                      <Plus className="h-4 w-4" /> Add
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2">
-                    {customCategories.map((cat) => (
-                      <div
-                        key={cat}
-                        className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/20 px-4 py-2.5 transition-colors hover:bg-muted/40"
-                      >
-                        {editingCategory?.name === cat ? (
-                          <div className="flex flex-1 items-center gap-2">
-                            <Input
-                              defaultValue={cat}
-                              autoFocus
-                              onChange={(e) => setEditingCategory({ ...editingCategory, newName: e.target.value })}
-                              onKeyDown={(e) => e.key === "Enter" && saveCategoryRename()}
-                              data-testid={`edit-category-input-${cat}`}
-                              className="h-9 rounded-lg"
-                            />
-                            <Button size="sm" onClick={saveCategoryRename}>
-                              <Check className="h-4 w-4" /> Save
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setEditingCategory(null)}>
-                              <X className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex items-center gap-3">
-                              <span className="h-2 w-2 rounded-full bg-primary/70" />
-                              <span className="text-sm font-medium">{cat}</span>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <Button size="sm" variant="ghost" onClick={() => startEditCategory(cat)}>
-                                <Edit className="h-4 w-4" />
-                              </Button>
-                              <Button size="sm" variant="ghost" onClick={() => startDeleteCategory(cat)}>
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ))}
-                    {customCategories.length === 0 && (
-                      <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 px-4 py-8 text-sm text-muted-foreground">
-                        <Tags className="h-4 w-4" /> No custom categories yet. Add one above.
-                      </div>
-                    )}
-                  </div>
-                </PanelContent>
-              </Panel>
-
-              {/* Danger zone — destructive actions stay red & isolated */}
-              <Panel className="border-rose-500/25 bg-gradient-to-b from-rose-500/[0.04] to-transparent">
-                <PanelHeader
-                  icon={AlertTriangle}
-                  title="Danger zone"
-                  desc="Destructive actions — read carefully before proceeding."
-                  tone="rose"
-                />
-                <PanelContent className="space-y-1">
-                  <ActionRow
-                    destructive
-                    icon={Trash2}
-                    title="Clear all transactions"
-                    desc="Permanently deletes every transaction. Cannot be undone."
-                    buttonLabel="Clear all"
-                    buttonTestid="clear-all-btn"
-                    onAction={() => setConfirmOpen(true)}
-                    buttonVariant="destructive"
-                  />
-                </PanelContent>
-              </Panel>
-            </div>
+            <DataTab
+              onOpenGuide={() => setUserGuideOpen(true)}
+              onClearAll={() => setConfirmOpen(true)}
+            />
           )}
         </motion.div>
       </AnimatePresence>
@@ -990,78 +653,6 @@ export default function Settings() {
         onConfirm={performClearChatMemory}
         testId="clear-chat-dialog"
       />
-
-      <Dialog open={Boolean(restorePending)} onOpenChange={(o) => { if (!o) setRestorePending(null); setRestoreText(""); }}>
-        <DialogContent onClose={() => { setRestorePending(null); setRestoreText(""); }}>
-          <DialogHeader>
-            <DialogTitle>Restore this backup?</DialogTitle>
-            <DialogDescription>
-              This will <strong>replace</strong> all current data with{" "}
-              {restorePending?.transactions?.length ?? 0} transactions and{" "}
-              {restorePending?.budgets?.length ?? 0} budgets. This action cannot be undone.
-              Type <strong>RESTORE</strong> below to confirm.
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            value={restoreText}
-            onChange={(e) => setRestoreText(e.target.value)}
-            placeholder='Type "RESTORE" to confirm'
-            data-testid="confirm-restore-input"
-            autoFocus
-          />
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => { setRestorePending(null); setRestoreText(""); }}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={confirmRestore}
-              disabled={restoreText.trim().toUpperCase() !== "RESTORE"}
-              data-testid="confirm-restore-btn"
-            >
-              Yes, restore backup
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={deleteCategoryOpen} onOpenChange={setDeleteCategoryOpen}>
-        <DialogContent onClose={() => { setDeleteCategoryOpen(false); setCategoryToDelete(null); }}>
-          <DialogHeader>
-            <DialogTitle>Delete category "{categoryToDelete}"?</DialogTitle>
-            <DialogDescription>Choose a category to reassign existing transactions to.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <label className="text-sm font-medium">Reassign to:</label>
-            <select
-              value={reassignTo}
-              onChange={(e) => setReassignTo(e.target.value)}
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
-              data-testid="reassign-category-select"
-            >
-              {categories.filter((c) => c !== categoryToDelete).map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => { setDeleteCategoryOpen(false); setCategoryToDelete(null); }}
-            >
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDeleteCategory} data-testid="confirm-delete-category-btn">
-              Delete & Reassign
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <UserGuide open={userGuideOpen} onClose={() => setUserGuideOpen(false)} />
     </div>
