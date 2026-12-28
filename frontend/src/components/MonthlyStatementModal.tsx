@@ -30,7 +30,7 @@ import { api, formatINR } from "@/lib/utils-finance";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ThemeContext } from "@/App";
-import { useAuth, useOptionalAuth } from "@/components/Auth";
+import { useOptionalAuth } from "@/components/Auth";
 import Logo from "@/components/Logo";
 import ExportDialog from "@/components/ExportDialog";
 
@@ -44,17 +44,7 @@ const DONUT_COLORS = [
 ];
 
 function useSafeUser() {
-  try {
-    if (typeof useOptionalAuth === "function") {
-      return useOptionalAuth()?.user || null;
-    }
-    if (typeof useAuth === "function") {
-      return useAuth()?.user || null;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  return useOptionalAuth()?.user || null;
 }
 
 interface MonthlyStatementModalProps {
