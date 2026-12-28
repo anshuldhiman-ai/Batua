@@ -607,7 +607,6 @@ def test_parse_nl_input_lru_cache():
 
 
 def test_gemini_circuit_breaker_bypass():
-    import ai
     from parser import _gemini_parse
     with patch("ai.is_enabled", return_value=False):
         assert _gemini_parse("test query", datetime(2026, 6, 19)) is None

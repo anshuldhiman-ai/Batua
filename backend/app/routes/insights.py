@@ -20,13 +20,12 @@ import logging
 import time
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Query
 
 import ai
 from parser import CATEGORIES
 from app.cache import get_cache
 from app.dependencies import get_storage
-from app.rate_limiter import check_rate_limit
 from app.routes.analytics import analytics_timeline, category_breakdown
 from app.routes.dashboard import dashboard_metrics
 

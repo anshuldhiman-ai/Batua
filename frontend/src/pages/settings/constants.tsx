@@ -2,10 +2,6 @@ import {
   Database,
   Bot,
   Palette,
-  ShieldCheck,
-  EyeOff,
-  RotateCcw,
-  Lock,
   Wifi,
   Keyboard,
 } from "lucide-react";
@@ -30,28 +26,3 @@ export const ENDPOINTS = [
 ];
 
 export const REPO_URL = "https://github.com/anshuldhiman-ai/Batua";
-
-/* ── Static security copy ──────────────────────────────────────── */
-
-export const SECURITY_FEATURES = [
-  {
-    icon: Lock,
-    title: "Server-side keys",
-    desc: "Optional API keys stay on the backend in .env and are never exposed to the browser.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Hardened responses",
-    desc: "API responses include strict security headers and no-cache protection.",
-  },
-  {
-    icon: EyeOff,
-    title: "Local by default",
-    desc: "Transactions stay on your device unless you explicitly enable Gemini.",
-  },
-  {
-    icon: RotateCcw,
-    title: "Portable backups",
-    desc: "Export a full JSON backup any time and restore it on another machine.",
-  },
-];
