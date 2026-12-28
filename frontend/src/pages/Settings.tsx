@@ -62,7 +62,7 @@ import { Pill, Panel, PanelHeader, PanelContent, PanelFooter, MetricRow, metricV
 import { TABS, ENDPOINTS, REPO_URL } from "./settings/constants";
 import ShortcutsTab from "./settings/ShortcutsTab";
 import AppearanceTab from "./settings/AppearanceTab";
-import GeminiCard from "./settings/GeminiCard";
+import AssistantTab from "./settings/AssistantTab";
 
 /* ────────────────────────────────────────────────────────────────
    Settings — premium, enterprise-grade preferences page.
@@ -92,15 +92,6 @@ export default function Settings() {
   const [lastSync, setLastSync] = React.useState(null);
   const [metrics, setMetrics] = React.useState(null);
   const [chatSessionId] = useLocalStorage("batua-chat-session-id", null);
-
-  // Browser microphone test state (uses Web Speech API directly — no local Whisper model).
-  const [micSupported] = React.useState(() =>
-    typeof window !== "undefined" &&
-    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
-  );
-  const [micListening, setMicListening] = React.useState(false);
-  const [micTranscript, setMicTranscript] = React.useState("");
-  const micRecRef = React.useRef<any>(null);
 
   // Custom categories state
   const [categories, setCategories] = React.useState([]);
@@ -268,58 +259,6 @@ export default function Settings() {
       fetchDbHealth();
     }
   }, [activeTab, fetchDbHealth]);
-
-  const toggleBrowserMicTest = () => {
-    if (!micSupported) return;
-    if (micListening) {
-      micRecRef.current?.stop?.();
-      setMicListening(false);
-      return;
-    }
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
-    const rec = new SpeechRecognition();
-    micRecRef.current = rec;
-    rec.lang = "en-IN";
-    rec.interimResults = true;
-    rec.continuous = false;
-    setMicTranscript("");
-    rec.onstart = () => setMicListening(true);
-    rec.onresult = (event: any) => {
-      let text = "";
-      for (let i = 0; i < event.results.length; i++) {
-        text += event.results[i][0].transcript;
-      }
-      setMicTranscript(text.trim());
-    };
-    rec.onerror = (event: any) => {
-      const code = event?.error;
-      if (code && code !== "aborted") {
-        toast.error(
-          code === "not-allowed"
-            ? "Microphone permission denied. Allow it in your browser settings."
-            : "Voice test stopped. Check your microphone and connection."
-        );
-      }
-      setMicListening(false);
-    };
-    rec.onend = () => {
-      setMicListening(false);
-      micRecRef.current = null;
-    };
-    try {
-      rec.start();
-    } catch {
-      setMicListening(false);
-      toast.error("Could not start browser microphone.");
-    }
-  };
-
-  React.useEffect(() => {
-    return () => {
-      micRecRef.current?.abort?.();
-    };
-  }, []);
 
   /* ── Categories ── */
 
@@ -630,114 +569,11 @@ export default function Settings() {
           )}
 
           {activeTab === "ai" && (
-            <div className="space-y-6">
-              <Panel>
-                <PanelHeader
-                  icon={Bot}
-                  title="Finance Assistant"
-                  desc="Uses Google Gemini grounded in your ledger when a key is saved in System settings, with deterministic rules fallback."
-                  right={
-                    <Pill
-                      tone="emerald"
-                      dot
-                      label={health?.ai ? `Gemini · ${health?.ai_model || "live"}` : "Rules engine"}
-                    />
-                  }
-                />
-                <PanelContent className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                      <p className="text-xs text-muted-foreground">Response engine</p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {health?.ai ? `Gemini (${health?.ai_model || "Flash"}) + rules` : "Built-in analytics & rules"}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Grounded directly in your verified ledger totals. No local LLM setup required.
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                      <p className="text-xs text-muted-foreground">Data privacy</p>
-                      <p className="mt-1 text-sm font-semibold text-foreground">
-                        {health?.ai ? "Compact summary via Gemini" : "Processed locally"}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {health?.ai
-                          ? "When Gemini is enabled, your question and a compact ledger summary are sent to Google."
-                          : "Without a Gemini key, chatbot questions stay on your device."}
-                      </p>
-                    </div>
-                  </div>
-                  <ActionRow
-                    icon={RotateCcw}
-                    title="Clear conversation memory"
-                    desc="Reset chat history and follow-up context for the finance assistant."
-                    buttonLabel="Clear chat"
-                    onAction={() => setChatClearOpen(true)}
-                  />
-                </PanelContent>
-              </Panel>
-
-              <Panel>
-                <PanelHeader
-                  icon={Mic}
-                  title="Browser voice input"
-                  desc="Voice entry uses your browser microphone directly via the Web Speech API."
-                  right={
-                    <Pill
-                      tone={micSupported ? "emerald" : "amber"}
-                      dot
-                      label={micSupported ? "Supported" : "Unavailable"}
-                    />
-                  }
-                />
-                <PanelContent className="space-y-4">
-                  {micSupported ? (
-                    <>
-                      <div className="flex flex-wrap items-center gap-3">
-                        <Button
-                          type="button"
-                          onClick={toggleBrowserMicTest}
-                          variant={micListening ? "destructive" : "default"}
-                          size="sm"
-                          className="gap-2 active:scale-[0.98]"
-                        >
-                          {micListening ? (
-                            <>
-                              <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                              Stop test
-                            </>
-                          ) : (
-                            <>
-                              <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                              Test microphone
-                            </>
-                          )}
-                        </Button>
-                        <span className="text-xs text-muted-foreground">
-                          {micListening
-                            ? "Listening… speak a sample transaction like “chai 20 upi”."
-                            : "Tap to confirm your browser microphone permission works."}
-                        </span>
-                      </div>
-                      <div className="rounded-xl border border-border/60 bg-muted/20 p-3 text-sm text-foreground">
-                        {micTranscript ? (
-                          <span>“{micTranscript}”</span>
-                        ) : (
-                          <span className="text-muted-foreground">
-                            Live transcript will appear here while speaking.
-                          </span>
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      This browser does not support Web Speech recognition. Use Chrome or Edge for
-                      voice entry, or type transactions directly.
-                    </p>
-                  )}
-                </PanelContent>
-              </Panel>
-            </div>
+            <AssistantTab
+              health={health}
+              onHealthChange={setHealth}
+              onClearChat={() => setChatClearOpen(true)}
+            />
           )}
 
           {activeTab === "shortcuts" && <ShortcutsTab />}
@@ -879,9 +715,6 @@ export default function Settings() {
                   </PanelFooter>
                 </Panel>
               </div>
-
-              {/* ── Gemini AI — the premium card, full-width ── */}
-              <GeminiCard health={health} onHealthChange={setHealth} />
 
               {/* ── Database Storage & Maintenance ── */}
               <Panel>
