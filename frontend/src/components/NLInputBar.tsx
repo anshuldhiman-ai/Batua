@@ -1,6 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { Wand2, Check, X, Loader2, Mic, Split } from "lucide-react";
+import { Wand2, Check, X, Loader2, Mic, Split, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { Card } from "@/components/ui/card";
@@ -253,13 +253,18 @@ export default function NLInputBar({ onSaved }) {
     const quantity = Math.max(1, !isNaN(rawQty) ? rawQty : 1);
     const rawPrice = Number(src.price);
     const price = !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : round2(Math.abs(numAmt) / quantity);
-    const today = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const date = (src.date && typeof src.date === "string" && src.date.trim()) ? src.date.trim() : today;
+    const txnType = src.txn_type === "credit" || src.txn_type === "debit"
+      ? (numAmt > 0 ? "credit" : numAmt < 0 ? "debit" : src.txn_type)
+      : (numAmt >= 0 ? "credit" : "debit");
 
     return {
       date,
       description: (src.description || "Expense").trim(),
       amount: numAmt,
+      txn_type: txnType,
       category: src.category || "Other",
       payment_method: src.payment_method || "",
       quantity,
@@ -346,9 +351,10 @@ export default function NLInputBar({ onSaved }) {
   // same text state — each row needs to see the same "just picked" value or
   // the one that didn't handle the click would reopen its list.
   const [lastPicked, setLastPicked] = React.useState("");
-  const pickSuggestion = (suggestion) => {
-    setLastPicked(suggestion);
-    setText(suggestion);
+  const pickSuggestion = (suggestion: string) => {
+    const merged = applySuggestionToInput(text, suggestion);
+    setLastPicked(merged);
+    setText(merged);
   };
 
   const updateDraft = (key, val) => setDraft((d) => ({ ...d, [key]: val }));
@@ -446,13 +452,68 @@ export default function NLInputBar({ onSaved }) {
   );
 }
 
+type CatalogSuggestion = {
+  name: string;
+  category: string;
+  txn_type?: string;
+  source: "catalog";
+};
+
+const SUGGESTION_TAIL_RE =
+  /\s+((?:₹\s*\d|rs\.?\s*\d|inr\s*\d|\d+(?:\.\d+)?\b|(?:upi|gpay|phonepe|paytm|cash|card|today|yesterday|kal|aaj)\b).*)$/i;
+
+function applySuggestionToInput(currentText: string, chosenName: string): string {
+  const trimmed = (currentText || "").trim();
+  const match = trimmed.match(SUGGESTION_TAIL_RE);
+  if (match && match[1]) {
+    const prefix = trimmed.slice(0, match.index ?? 0).trim();
+    if (prefix.length > 0) {
+      return `${chosenName} ${match[1].trim()}`;
+    }
+  }
+  return chosenName;
+}
+
+const SOURCE_BADGE_MAP: Record<string, { label: string; className: string; title: (matches: number) => string }> = {
+  gemini_rag: {
+    label: "Gemini · RAG",
+    className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+    title: (m) =>
+      m > 0
+        ? `Refined with Gemini using ${m} similar past ${m === 1 ? "entry" : "entries"}`
+        : "Refined with Gemini using your categories and payment methods",
+  },
+  local_history: {
+    label: "Local · History",
+    className: "bg-muted text-muted-foreground",
+    title: () => "Matched your past ledger entry locally (0 Gemini tokens)",
+  },
+  local_cache: {
+    label: "Local · Cache",
+    className: "bg-muted text-muted-foreground",
+    title: () => "Reused cached refinement locally (0 Gemini tokens)",
+  },
+  local_catalog: {
+    label: "Local · Catalog",
+    className: "bg-muted text-muted-foreground",
+    title: () => "Matched curated local item catalog (0 Gemini tokens)",
+  },
+  local_rate_limited: {
+    label: "Local · Guard",
+    className: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+    title: () => "Gemini burst guard active, resolved locally to protect quota",
+  },
+};
+
 function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceResult, onAudioResult, parsing, placeholder, descriptions = [], onFocus = () => {}, onBlur = () => {} }) {
   const [showSuggestions, setShowSuggestions] = React.useState(false);
-  const [filteredSuggestions, setFilteredSuggestions] = React.useState([]);
+  const [filteredSuggestions, setFilteredSuggestions] = React.useState<string[]>([]);
+  const [catalogSuggestions, setCatalogSuggestions] = React.useState<CatalogSuggestion[]>([]);
   const [activeSuggestion, setActiveSuggestion] = React.useState(0);
   const [suggestionPosition, setSuggestionPosition] = React.useState({ top: 0, left: 0, width: 0 });
-  const inputRef = React.useRef(null);
-  const suggestionsRef = React.useRef(null);
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const suggestionsRef = React.useRef<HTMLDivElement | null>(null);
+  const catalogCacheRef = React.useRef<Map<string, CatalogSuggestion[]>>(new Map());
 
   const {
     supported,
@@ -477,22 +538,26 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
     },
   });
 
-  // Filter past descriptions. Position with viewport coords only — `fixed` +
-  // scrollY was dropping the list far below the bar after any page scroll.
+  const updateDropdownPosition = React.useCallback(() => {
+    if (!inputRef.current) return;
+    const rect = inputRef.current.getBoundingClientRect();
+    setSuggestionPosition({
+      top: rect.bottom + 6,
+      left: rect.left,
+      width: Math.max(rect.width, 260),
+    });
+  }, []);
+
+  // Filter past descriptions instantaneously (0 ms, offline).
   React.useEffect(() => {
     const q = value.trim().toLowerCase();
-    // Never resurface the list while a parse is in flight: picking a suggestion
-    // or hitting Enter sets the text, which would otherwise re-open the list
-    // over the result that is about to render. The parent's `lastPicked` keeps
-    // the list closed right after a pick, so Enter submits instead of looping.
     if (!q || recording || parsing || (lastPicked && value.trim() === lastPicked)) {
       setShowSuggestions(false);
       setFilteredSuggestions([]);
+      setCatalogSuggestions([]);
       return;
     }
-    // The history endpoint can hand back the same merchant under different
-    // casings ("Zomato" / "zomato"), which would render as duplicate rows.
-    const seen = new Set();
+    const seen = new Set<string>();
     const filtered = descriptions
       .filter((desc) => desc && desc.toLowerCase().includes(q))
       .filter((desc) => {
@@ -506,19 +571,72 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
         const bs = b.toLowerCase().startsWith(q) ? 0 : 1;
         return as - bs || a.length - b.length;
       })
-      .slice(0, 6);
+      .slice(0, 5);
     setFilteredSuggestions(filtered);
-    setShowSuggestions(filtered.length > 0);
     setActiveSuggestion(0);
-    if (inputRef.current && filtered.length > 0) {
-      const rect = inputRef.current.getBoundingClientRect();
-      setSuggestionPosition({
-        top: rect.bottom + 6,
-        left: rect.left,
-        width: Math.max(rect.width, 240),
-      });
+    if (filtered.length > 0) {
+      updateDropdownPosition();
+      setShowSuggestions(true);
+    } else {
+      setShowSuggestions(false);
     }
-  }, [value, descriptions, recording, parsing]);
+  }, [value, descriptions, recording, parsing, lastPicked, updateDropdownPosition]);
+
+  // Debounced local-only catalog suggestions (0 Gemini calls, 0 DB scans).
+  React.useEffect(() => {
+    const q = value.trim().toLowerCase();
+    if (q.length < 2 || recording || parsing || (lastPicked && value.trim() === lastPicked)) {
+      setCatalogSuggestions([]);
+      return;
+    }
+    const cached = catalogCacheRef.current.get(q);
+    if (cached) {
+      setCatalogSuggestions(cached);
+      if (cached.length > 0) {
+        updateDropdownPosition();
+        setShowSuggestions(true);
+      }
+      return;
+    }
+    let cancelled = false;
+    setCatalogSuggestions([]);
+    const timer = window.setTimeout(() => {
+      api.get("/parse-nl/suggest", { params: { q, limit: 5 } })
+        .then((res) => {
+          if (cancelled) return;
+          const items: CatalogSuggestion[] = Array.isArray(res?.data?.items)
+            ? res.data.items.filter((item: any) => item && typeof item.name === "string")
+            : [];
+          if (catalogCacheRef.current.size >= 200) {
+            const firstKey = catalogCacheRef.current.keys().next().value;
+            if (firstKey !== undefined) catalogCacheRef.current.delete(firstKey);
+          }
+          catalogCacheRef.current.set(q, items);
+          setCatalogSuggestions(items);
+          if (items.length > 0) {
+            updateDropdownPosition();
+            setShowSuggestions(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setCatalogSuggestions([]);
+        });
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [value, recording, parsing, lastPicked, updateDropdownPosition]);
+
+  const dedupedCatalog = React.useMemo(() => {
+    const historyKeys = new Set(filteredSuggestions.map((s) => s.trim().toLowerCase()));
+    return catalogSuggestions.filter((item) => !historyKeys.has(item.name.trim().toLowerCase()));
+  }, [filteredSuggestions, catalogSuggestions]);
+
+  const allSuggestions = React.useMemo(
+    () => [...filteredSuggestions, ...dedupedCatalog.map((item) => item.name)],
+    [filteredSuggestions, dedupedCatalog]
+  );
 
   // A parse just finished — keep the list closed and reset the highlight so the
   // next keystroke starts from the top of a fresh list.
@@ -526,19 +644,16 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
     if (!parsing) {
       setShowSuggestions(false);
       setFilteredSuggestions([]);
+      setCatalogSuggestions([]);
       setActiveSuggestion(0);
     }
   }, [parsing]);
 
-  const handleSuggestionClick = (suggestion) => {
-    // Picking a suggestion only completes the text — it never parses. The
-    // user then reviews/edits the line and submits with Enter or the Parse
-    // button. Clearing here is not enough: the suggestion effect refills the
-    // list from the new `value`, so the parent's lastPicked guard (passed in
-    // as a prop) keeps it closed until the text actually changes.
+  const handleSuggestionClick = (suggestion: string) => {
     onPick(suggestion);
     setShowSuggestions(false);
     setFilteredSuggestions([]);
+    setCatalogSuggestions([]);
   };
 
   const recordingPlaceholder = recordingMode === "gemini" ? "Recording with Gemini…" : "Listening…";
@@ -566,15 +681,15 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
             onFocus={() => { onFocus(); }}
             onBlur={() => { onBlur(); }}
             onKeyDown={(e) => {
-              if (showSuggestions && filteredSuggestions.length > 0) {
+              if (showSuggestions && allSuggestions.length > 0) {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  setActiveSuggestion((i) => (i + 1) % filteredSuggestions.length);
+                  setActiveSuggestion((i) => (i + 1) % allSuggestions.length);
                   return;
                 }
                 if (e.key === "ArrowUp") {
                   e.preventDefault();
-                  setActiveSuggestion((i) => (i - 1 + filteredSuggestions.length) % filteredSuggestions.length);
+                  setActiveSuggestion((i) => (i - 1 + allSuggestions.length) % allSuggestions.length);
                   return;
                 }
                 if (e.key === "Escape") {
@@ -584,13 +699,14 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
                 }
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  handleSuggestionClick(filteredSuggestions[activeSuggestion] || filteredSuggestions[0]);
+                  handleSuggestionClick(allSuggestions[activeSuggestion] || allSuggestions[0]);
                   return;
                 }
               }
               if (e.key === "Enter") {
                 setShowSuggestions(false);
                 setFilteredSuggestions([]);
+                setCatalogSuggestions([]);
                 onParse();
               }
             }}
@@ -600,41 +716,78 @@ function InputRow({ value, onChange, onPick, lastPicked = "", onParse, onVoiceRe
               recording && "text-destructive placeholder:text-destructive/70"
             )}
           />
-          {showSuggestions && filteredSuggestions.length > 0 && createPortal(
+          {showSuggestions && allSuggestions.length > 0 && createPortal(
             <div
               ref={suggestionsRef}
               role="listbox"
               data-testid="nl-suggestions"
-              className="fixed z-[9999] max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-elevated"
+              className="fixed z-[9999] max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-elevated"
               style={{
                 top: suggestionPosition.top,
                 left: suggestionPosition.left,
                 width: suggestionPosition.width,
               }}
             >
-              <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                From your history
-              </p>
-              {filteredSuggestions.map((suggestion, index) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  role="option"
-                  aria-selected={index === activeSuggestion}
-                  onMouseEnter={() => setActiveSuggestion(index)}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handleSuggestionClick(suggestion);
-                  }}
-                  className={cn(
-                    "flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
-                    index === activeSuggestion ? "bg-accent text-accent-foreground" : "hover:bg-muted"
-                  )}
-                >
-                  <span className="truncate">{suggestion}</span>
-                </button>
-              ))}
+              {filteredSuggestions.length > 0 && (
+                <>
+                  <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                    From your history
+                  </p>
+                  {filteredSuggestions.map((suggestion, index) => (
+                    <button
+                      key={`hist-${suggestion}`}
+                      type="button"
+                      role="option"
+                      aria-selected={index === activeSuggestion}
+                      onMouseEnter={() => setActiveSuggestion(index)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleSuggestionClick(suggestion);
+                      }}
+                      className={cn(
+                        "flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-200 ease-decel active:scale-[0.99]",
+                        index === activeSuggestion ? "bg-accent text-accent-foreground" : "hover:bg-muted"
+                      )}
+                    >
+                      <span className="truncate">{suggestion}</span>
+                    </button>
+                  ))}
+                </>
+              )}
+              {dedupedCatalog.length > 0 && (
+                <>
+                  <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                    Suggested items
+                  </p>
+                  {dedupedCatalog.map((item, idx) => {
+                    const combinedIndex = filteredSuggestions.length + idx;
+                    return (
+                      <button
+                        key={`cat-${item.name}`}
+                        type="button"
+                        role="option"
+                        aria-selected={combinedIndex === activeSuggestion}
+                        onMouseEnter={() => setActiveSuggestion(combinedIndex)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleSuggestionClick(item.name);
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-200 ease-decel active:scale-[0.99]",
+                          combinedIndex === activeSuggestion ? "bg-accent text-accent-foreground" : "hover:bg-muted"
+                        )}
+                      >
+                        <span className="truncate">{item.name}</span>
+                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                          {item.category}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>,
             document.body
           )}
@@ -741,6 +894,7 @@ function PreviewPanel({ draft, updateDraft, setDraftMonths, onDiscard, onSave, s
     const mag = Math.abs(draft.amount || 0);
     const amt = debit ? -mag : mag;
     updateDraft("amount", amt);
+    updateDraft("txn_type", debit ? "debit" : "credit");
     if (debit && draft.category === "Income") updateDraft("category", "Other");
     if (isRecurring) updateDraft("total", round2(amt * (draft.months?.length || 0)));
     if (fragmentCount >= 2) {
@@ -756,11 +910,28 @@ function PreviewPanel({ draft, updateDraft, setDraftMonths, onDiscard, onSave, s
       className="mt-4 animate-fade-up rounded-xl border border-border/70 bg-muted/30 p-4"
       data-testid="nl-preview"
     >
-      {/* Header — quiet label, credit/debit direction toggle */}
+      {/* Header — quiet label, optional Gemini RAG pill, credit/debit direction toggle */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-          {isRecurring ? "Repeat monthly" : "Entry details"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+            {isRecurring ? "Repeat monthly" : "Entry details"}
+          </span>
+          {draft.parser_source && SOURCE_BADGE_MAP[draft.parser_source] && (
+            <span
+              data-testid="preview-rag-badge"
+              title={SOURCE_BADGE_MAP[draft.parser_source].title(Number(draft.rag_matches || 0))}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+                SOURCE_BADGE_MAP[draft.parser_source].className
+              )}
+            >
+              {draft.parser_source === "gemini_rag" && (
+                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>{SOURCE_BADGE_MAP[draft.parser_source].label}</span>
+            </span>
+          )}
+        </div>
         <div
           className="inline-flex items-center rounded-full bg-muted p-0.5"
           role="group"

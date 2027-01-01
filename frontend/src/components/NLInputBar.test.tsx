@@ -662,4 +662,62 @@ describe("NLInputBar Component", () => {
       );
     });
   });
+
+  describe("local-first catalog suggestions and source badges", () => {
+    it("merges catalog suggestion while preserving trailing amount and payment method", async () => {
+      vi.mocked(api.get).mockImplementation((url: string) => {
+        if (url === "/parse-nl/suggest") {
+          return Promise.resolve({
+            data: {
+              source: "local_catalog",
+              items: [
+                { name: "Nestlé Maggi Masala Noodles", category: "Snacks", source: "catalog" },
+              ],
+            },
+          } as any);
+        }
+        return Promise.resolve({ data: { categories: [], methods: [], descriptions: [] } } as any);
+      });
+
+      renderBar();
+      const input = firstInput();
+      fireEvent.change(input, { target: { value: "maggie 28 upi" } });
+
+      await waitFor(() => {
+        expect(screen.getByText("Suggested items")).toBeInTheDocument();
+        expect(screen.getByText("Nestlé Maggi Masala Noodles")).toBeInTheDocument();
+      });
+
+      fireEvent.mouseDown(screen.getByText("Nestlé Maggi Masala Noodles"));
+      await waitFor(() => {
+        expect(input).toHaveValue("Nestlé Maggi Masala Noodles 28 upi");
+      });
+    });
+
+    it("renders the local catalog and Gemini RAG badges on the preview header", async () => {
+      mockedPost.mockResolvedValueOnce({
+        data: {
+          kind: "single",
+          description: "Nestlé Maggi Masala Noodles",
+          amount: -28,
+          txn_type: "debit",
+          date: "2027-01-01",
+          category: "Snacks",
+          payment_method: "UPI",
+          quantity: 1,
+          price: 28,
+          parser_source: "local_catalog",
+        },
+      } as any);
+
+      renderBar();
+      const input = firstInput();
+      fireEvent.change(input, { target: { value: "maggie 28 upi" } });
+      fireEvent.click(screen.getByTestId("nl-parse-btn"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("preview-rag-badge")).toHaveTextContent("Local · Catalog");
+      });
+    });
+  });
 });

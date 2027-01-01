@@ -881,7 +881,9 @@ def _clean_description(text: str, fallback: str) -> str:
     return desc.title().replace("'T", "'t").replace("'S", "'s")
 
 
-def parse_transaction(text: str, today: datetime | None = None) -> dict:
+def parse_transaction(
+    text: str, today: datetime | None = None, *, allow_gemini: bool = True
+) -> dict:
     """Parse a natural-language string into a transaction dict."""
     start_time = time.time()
     today = today or datetime.now()
@@ -977,7 +979,8 @@ def parse_transaction(text: str, today: datetime | None = None) -> dict:
                     result["amount"] = ml_amount if is_income else -ml_amount
 
     # Gemini fallback ONLY when local ML also couldn't classify the category
-    if result["category"] == "Other" and ai.is_enabled():
+    # and the caller has not opted into nl_rag's quota-guarded pipeline.
+    if allow_gemini and result["category"] == "Other" and ai.is_enabled():
         gemini_start = time.time()
         enriched = _gemini_parse(original, today)
         logger.debug("Gemini parse took %.3fs for: %s", time.time() - gemini_start, original[:50])
@@ -1251,7 +1254,9 @@ def _extract_months(text: str, today: datetime) -> list[str]:
     return []
 
 
-def parse_recurring(text: str, today: datetime | None = None) -> dict:
+def parse_recurring(
+    text: str, today: datetime | None = None, *, allow_gemini: bool = True
+) -> dict:
     """Parse a recurring schedule like 'salary +5k on 1st every month'.
 
     The day-of-month comes only from what the user states (``on 5th``,
@@ -1265,7 +1270,7 @@ def parse_recurring(text: str, today: datetime | None = None) -> dict:
     months = _extract_months(original, today)
     day = _extract_recurring_day(original)
     base_text = _strip_schedule_phrases(original)
-    base = parse_transaction(base_text or original, today)
+    base = parse_transaction(base_text or original, today, allow_gemini=allow_gemini)
 
     if not months:
         start = today.strftime("%Y-%m")
@@ -1289,7 +1294,9 @@ def parse_recurring(text: str, today: datetime | None = None) -> dict:
     }
 
 
-def parse_nl_input(text: str, today: datetime | None = None) -> dict:
+def parse_nl_input(
+    text: str, today: datetime | None = None, *, allow_gemini: bool = True
+) -> dict:
     """Parse NL text as a single transaction or a recurring schedule.
 
     When the line lists several priced items ("banana + mango 50+20",
@@ -1302,21 +1309,22 @@ def parse_nl_input(text: str, today: datetime | None = None) -> dict:
     if not original:
         raise ValueError("Empty input")
 
-    cache_key = f"{original.lower()}||{today.strftime('%Y-%m-%d')}"
+    base_key = f"{original.lower()}||{today.strftime('%Y-%m-%d')}"
+    cache_key = base_key if allow_gemini else f"{base_key}||no_gemini"
     if cache_key in _PARSE_CACHE:
         _PARSE_CACHE.move_to_end(cache_key)
         return copy.deepcopy(_PARSE_CACHE[cache_key])
 
     if _is_recurring(original):
-        res = parse_recurring(original, today)
+        res = parse_recurring(original, today, allow_gemini=allow_gemini)
         _PARSE_CACHE[cache_key] = copy.deepcopy(res)
         while len(_PARSE_CACHE) > _MAX_PARSE_CACHE:
             _PARSE_CACHE.popitem(last=False)
         return res
 
-    result = parse_transaction(original, today)
+    result = parse_transaction(original, today, allow_gemini=allow_gemini)
     result["kind"] = "single"
-    fragments = fragment_transactions(original, today)
+    fragments = fragment_transactions(original, today, allow_gemini=allow_gemini)
     if fragments:
         result["fragments"] = fragments
         # The combined "keep as one" entry is the SUM of its items, with a clean
@@ -1470,7 +1478,9 @@ def _parse_typed_fragment(text: str, today: datetime) -> dict:
     return _set_unit_price(parsed)
 
 
-def fragment_transactions(text: str, today: datetime | None = None) -> list[dict]:
+def fragment_transactions(
+    text: str, today: datetime | None = None, *, allow_gemini: bool = True
+) -> list[dict]:
     """Split a single NL line into separate transactions when it lists several
     priced items ("banana + mango 50+20" -> banana ₹50 + mango ₹20).
 
@@ -1484,7 +1494,7 @@ def fragment_transactions(text: str, today: datetime | None = None) -> list[dict
     subs = _typed_item_fragments(text)
     if len(subs) < 2:
         return []
-    base = parse_transaction(text, today)
+    base = parse_transaction(text, today, allow_gemini=allow_gemini)
     fragments: list[dict] = []
     for sub in subs:
         parsed = _parse_typed_fragment(sub, today)
@@ -1508,7 +1518,9 @@ def fragment_transactions(text: str, today: datetime | None = None) -> list[dict
     return fragments
 
 
-def parse_bulk_lines(text: str, today: datetime | None = None) -> list[dict]:
+def parse_bulk_lines(
+    text: str, today: datetime | None = None, *, allow_gemini: bool = True
+) -> list[dict]:
     """Parse multiple NL lines (one transaction or schedule per line).
 
     A line that itself lists several priced items is expanded into its
@@ -1522,7 +1534,7 @@ def parse_bulk_lines(text: str, today: datetime | None = None) -> list[dict]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        parsed = parse_nl_input(line, today)
+        parsed = parse_nl_input(line, today, allow_gemini=allow_gemini)
         fragments = parsed.get("fragments")
         if fragments:
             items.extend(fragments)
@@ -1662,7 +1674,12 @@ def _extract_lead_quantity(text: str) -> tuple[int | None, str]:
 
 
 def _parse_voice_item(
-    text: str, today: datetime, enums: list[dict], date_context: str
+    text: str,
+    today: datetime,
+    enums: list[dict],
+    date_context: str,
+    *,
+    allow_gemini: bool = True,
 ) -> dict | None:
     """Parse a single spoken item into a transaction dict."""
     raw_item = text.lower()
@@ -1685,7 +1702,7 @@ def _parse_voice_item(
     if not text.strip() and enum is None:
         return None
 
-    parsed = parse_nl_input(text.strip() or "item", today)
+    parsed = parse_nl_input(text.strip() or "item", today, allow_gemini=allow_gemini)
     if parsed.get("date") in {"today", "yesterday", "tomorrow"}:
         parsed["date"] = _detect_date(parsed["date"], today)[0]
     if lead_qty is not None and enum is None:
@@ -1712,7 +1729,9 @@ def _parse_voice_item(
     return _set_unit_price(parsed)
 
 
-def parse_voice_input(text: str, today: datetime | None = None) -> list[dict]:
+def parse_voice_input(
+    text: str, today: datetime | None = None, *, allow_gemini: bool = True
+) -> list[dict]:
     """Parse a spoken Hinglish paragraph into one or more transactions.
 
     Handles three kinds of structure at once:
@@ -1735,10 +1754,12 @@ def parse_voice_input(text: str, today: datetime | None = None) -> list[dict]:
     for segment in segments:
         segment, enums = _extract_price_enumerations(segment)
         for sub in _split_items(segment):
-            parsed = _parse_voice_item(sub, today, enums, date_context)
+            parsed = _parse_voice_item(
+                sub, today, enums, date_context, allow_gemini=allow_gemini
+            )
             if parsed:
                 items.append(parsed)
 
     if items:
         return items
-    return parse_bulk_lines(text, today)
+    return parse_bulk_lines(text, today, allow_gemini=allow_gemini)

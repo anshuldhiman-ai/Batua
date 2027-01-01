@@ -279,13 +279,24 @@ def chat(
     return _extract_text(data)
 
 
-def chat_json(system_message: str, user_text: str, timeout: float = 4.0) -> dict | None:
+def chat_json(
+    system_message: str,
+    user_text: str,
+    timeout: float = 4.0,
+    *,
+    temperature: float = 0.2,
+    max_output_tokens: int | None = None,
+    fast_thinking: bool = False,
+) -> dict | None:
     """Send a message expecting JSON back; parse and return a dict or None."""
     raw = chat(
         system_message
         + " Respond with ONLY valid minified JSON, no markdown fences, no prose.",
         user_text,
         timeout=timeout,
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+        fast_thinking=fast_thinking,
     )
     if not raw:
         return None
