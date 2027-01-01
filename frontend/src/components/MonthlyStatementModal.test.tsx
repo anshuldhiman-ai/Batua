@@ -230,4 +230,38 @@ describe("MonthlyStatementModal", () => {
     expect(rows[1].textContent).toContain("₹10*2");
     expect(rows[1].textContent).toContain("-₹20");
   });
+
+  it("selects December 2026 for Last Month on Jan 1, 2027 IST (no UTC shift to November)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T00:30:00+05:30"));
+    try {
+      render(<MonthlyStatementModal open={true} onClose={onClose} />);
+      const monthInput = screen.getByTestId("statement-month-input") as HTMLInputElement;
+      expect(monthInput.value).toBe("2027-01");
+
+      fireEvent.click(screen.getByRole("button", { name: "Last Month" }));
+      expect(monthInput.value).toBe("2026-12");
+
+      fireEvent.click(screen.getByRole("button", { name: "This Month" }));
+      expect(monthInput.value).toBe("2027-01");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("wraps printable statement in repeating 14mm spacer table without aria-hidden", () => {
+    render(<MonthlyStatementModal open={true} onClose={onClose} initialMonth="2026-12" />);
+    const doc = document.getElementById("printable-statement");
+    const layoutTable = doc?.querySelector("table.print-layout-table");
+    expect(layoutTable).not.toBeNull();
+
+    const headSpacer = layoutTable?.querySelector("thead.print-page-spacer-head");
+    const footSpacer = layoutTable?.querySelector("tfoot.print-page-spacer-foot");
+    expect(headSpacer).not.toBeNull();
+    expect(footSpacer).not.toBeNull();
+    expect(headSpacer).not.toHaveAttribute("aria-hidden");
+    expect(footSpacer).not.toHaveAttribute("aria-hidden");
+    expect(headSpacer?.querySelector("td.print-page-spacer-cell")?.textContent).toBe("\u00a0");
+    expect(footSpacer?.querySelector("td.print-page-spacer-cell")?.textContent).toBe("\u00a0");
+  });
 });
