@@ -1384,6 +1384,8 @@ input:checked + .auth-check-glyph .auth-check-path {
 
   .print-page-spacer-cell {
     height: 14mm !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
     padding: 0 !important;
     border: none !important;
   }

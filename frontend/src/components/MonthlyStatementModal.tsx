@@ -761,8 +761,22 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
             <div
               id="printable-statement"
               data-theme={docTheme}
-              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 space-y-6 bg-background text-foreground"
+              className="flex-1 overflow-y-auto px-6 py-8 sm:px-10 sm:py-10 bg-background text-foreground print:py-0"
             >
+              <table className="print-layout-table block w-full print:table">
+                <thead className="hidden print-page-spacer-head">
+                  <tr>
+                    <td className="print-page-spacer-cell">{"\u00a0"}</td>
+                  </tr>
+                </thead>
+                <tfoot className="hidden print-page-spacer-foot">
+                  <tr>
+                    <td className="print-page-spacer-cell">{"\u00a0"}</td>
+                  </tr>
+                </tfoot>
+                <tbody className="block w-full print:table-row-group">
+                  <tr className="block w-full print:table-row">
+                    <td className="block w-full space-y-6 p-0 print:table-cell">
               {/* Official Document Header */}
               <div className="border-b border-border pb-6 space-y-5">
                 {/* Brand & Document Identification */}
@@ -1319,6 +1333,10 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                   )}
                 </div>
               )}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </motion.div>
         </div>
