@@ -25,7 +25,7 @@ def test_ml_spending_patterns_see_newly_added_transactions(client):
     # 3. Adding one more shows up immediately (no stale cache).
     r = client.post(
         "/api/transactions",
-        json={"date": "2026-07-07", "description": "Uber", "amount": -180.0, "category": "Transportation"},
+        json={"date": "2026-07-07", "description": "Uber", "amount": -180.0, "category": "Travel"},
     )
     assert r.status_code == 200
     res = client.get("/api/ml/spending-patterns")

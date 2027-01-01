@@ -163,7 +163,7 @@ class Budget(BaseModel):
     )
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), description="Unique budget identifier")
-    category: str = Field(..., description="Category name for this budget", examples=["Food Delivery", "Transportation"])
+    category: str = Field(..., description="Category name for this budget", examples=["Food Delivery", "Travel"])
     limit: float = Field(..., gt=0, allow_inf_nan=False, description="Monthly spending limit for this category", examples=[5000.0, 2000.0])
 
 

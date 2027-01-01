@@ -793,7 +793,7 @@ def _make_txn(date_str: str, desc: str, amount: float, category: str, pm: str, q
 # --------------------------------------------------------------------------- #
 
 _VALID_CATEGORIES = [
-    "Income", "Food & Dining", "Food Delivery", "Groceries", "Transportation",
+    "Income", "Food & Dining", "Food Delivery", "Groceries", "Travel",
     "Fuel", "Shopping", "Utilities", "Subscriptions", "Entertainment", "Health",
     "Education", "Investments", "Housing/Rent", "Personal Care", "Snacks", "Other",
 ]

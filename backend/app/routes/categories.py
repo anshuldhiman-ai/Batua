@@ -8,6 +8,54 @@ from app.cache import invalidate_analytics_cache
 router = APIRouter()
 
 DEFAULT_CATEGORIES = list(CATEGORIES.keys()) + ["Other"]
+LEGACY_CATEGORY_MERGES = {"Transportation": "Travel"}
+
+
+async def merge_legacy_categories(storage) -> int:
+    """Idempotently merge legacy categories (e.g. Transportation -> Travel)."""
+    updated = 0
+    for old_name, new_name in LEGACY_CATEGORY_MERGES.items():
+        try:
+            updated += int(
+                await storage.update_many(
+                    "transactions", {"category": old_name}, {"category": new_name}
+                )
+                or 0
+            )
+        except Exception:
+            pass
+        try:
+            budgets = await storage.all("budgets")
+            existing_new = next((b for b in budgets if b.get("category") == new_name), None)
+            for b in budgets:
+                if b.get("category") == old_name:
+                    if existing_new is None:
+                        await storage.update("budgets", b["id"], {"category": new_name})
+                        existing_new = b
+                    else:
+                        combined = float(existing_new.get("limit") or 0) + float(b.get("limit") or 0)
+                        await storage.update("budgets", existing_new["id"], {"limit": combined})
+                        existing_new["limit"] = combined
+                        await storage.delete("budgets", b["id"])
+        except Exception:
+            pass
+        try:
+            goals = await storage.all("goals")
+            for g in goals:
+                if g.get("category") == old_name:
+                    await storage.update("goals", g["id"], {"category": new_name})
+        except Exception:
+            pass
+        try:
+            custom = await storage.all("custom_categories")
+            for c in custom:
+                if c.get("name") == old_name:
+                    await storage.delete("custom_categories", c["id"])
+        except Exception:
+            pass
+    if updated:
+        invalidate_analytics_cache()
+    return updated
 
 
 class CategoryCreate(BaseModel):
@@ -35,6 +83,10 @@ async def categories():
         used = {c for c in await storage.distinct("transactions", "category") if c}
     except (RuntimeError, ValueError, AttributeError):
         used = set()
+
+    if any(legacy in used for legacy in LEGACY_CATEGORY_MERGES):
+        await merge_legacy_categories(storage)
+        used = {LEGACY_CATEGORY_MERGES.get(c, c) for c in used}
 
     # Get custom categories from storage if they exist
     custom_cats = []

@@ -120,12 +120,13 @@ CATEGORIES: dict[str, list[str]] = {
         "fixed deposit", "recurring deposit", "rd", "zerodha", "groww", "upstox",
         "etf", "bonds", "gold bond", "sgb", "demat", "index fund", "trading", "brokerage", "intraday", "futures", "options", "ipo", "buy order", "sell order",
     ],
-    "Transportation": [
+    "Travel": [
         "ola", "uber", "auto", "rickshaw", "metro", "bus", "train", "irctc",
         "cab", "taxi", "rapido", "redbus", "flight", "indigo", "vistara",
         "spicejet", "toll", "parking", "ticket", "booking", "reservation",
         "travel", "trip", "journey", "commute", "fare", "distance",
-        "fuel", "petrol pump", "gas station", "cng", "diesel", "lpg",
+        "hotel", "vacation", "tour", "airbnb", "oyo", "makemytrip", "goibibo",
+        "visa", "passport", "fuel", "petrol pump", "gas station", "cng", "diesel", "lpg",
         "vehicle", "car", "bike", "scooter", "motorcycle", "cycle",
         "maintenance", "service", "repair", "tyre", "tire", "battery",
         "insurance", "road tax", "fastag", "toll tax", "challan", "fine",
@@ -1045,7 +1046,7 @@ def _gemini_parse(text: str, today: datetime) -> dict | None:
     system = (
         "You are a finance transaction parser for an Indian personal finance "
         "app. Currency is INR. Categories must be one of: Income, Food & Dining, "
-        "Food Delivery, Groceries, Transportation, Fuel, Shopping, Utilities, "
+        "Food Delivery, Groceries, Travel, Fuel, Shopping, Utilities, "
         "Subscriptions, Entertainment, Health, Education, Housing/Rent, "
         "Personal Care, Snacks, Other. Negative amount = expense, positive = "
         "income. Return JSON keys: description, amount, date (YYYY-MM-DD), "
@@ -1464,14 +1465,16 @@ def _has_date_indicator(text: str) -> bool:
     return False
 
 
-def _parse_typed_fragment(text: str, today: datetime) -> dict:
+def _parse_typed_fragment(
+    text: str, today: datetime, *, allow_gemini: bool = True
+) -> dict:
     """Parse one typed sub-item, honouring a leading count as quantity.
 
     "2 samosay 50 upi" -> Samosay, qty 2, ₹50 total (₹25 each), payment UPI.
     """
     lead_qty, rest = _extract_lead_quantity(text)
     rest = rest.strip() or text
-    parsed = parse_nl_input(rest, today)
+    parsed = parse_nl_input(rest, today, allow_gemini=allow_gemini)
     parsed.pop("fragments", None)  # never nest fragment lists
     if lead_qty is not None:
         parsed["quantity"] = lead_qty
@@ -1497,7 +1500,7 @@ def fragment_transactions(
     base = parse_transaction(text, today, allow_gemini=allow_gemini)
     fragments: list[dict] = []
     for sub in subs:
-        parsed = _parse_typed_fragment(sub, today)
+        parsed = _parse_typed_fragment(sub, today, allow_gemini=allow_gemini)
         # Per-item context wins; a shared date/payment from the whole line is
         # inherited only when the item doesn't carry its own. A date is only
         # copied from the line when the line explicitly stated one ("yesterday",

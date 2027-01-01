@@ -296,7 +296,7 @@ export const CATEGORY_COLORS = {
   "Fast Food": "#ef4444",
   "Food Delivery": "#fb923c",
   Groceries: "#84cc16",
-  Transportation: "#06b6d4",
+  Travel: "#06b6d4",
   Fuel: "#0ea5e9",
   Shopping: "#ec4899",
   Utilities: "#6366f1",
@@ -315,6 +315,7 @@ export const CATEGORY_COLORS = {
 };
 
 export function categoryColor(cat) {
+  if (cat === "Transportation") return CATEGORY_COLORS.Travel;
   return CATEGORY_COLORS[cat] || CATEGORY_COLORS.Other;
 }
 

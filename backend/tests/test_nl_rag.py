@@ -295,3 +295,72 @@ def test_parse_nl_route_history_short_circuit_and_unseen_gemini_rag(client):
     assert gbody["category"] == "Beverages"
     assert gbody["payment_method"] == "UPI"
     assert gbody["amount"] == -290.0
+
+
+def test_transportation_merges_into_travel_everywhere(client):
+    # Legacy saved transaction under "Transportation" merges on GET /api/categories/.
+    client.post("/api/transactions", json={
+        "date": "2026-12-18",
+        "description": "City Shuttle",
+        "amount": -120.0,
+        "category": "Transportation",
+        "payment_method": "UPI",
+    })
+    cats_res = client.get("/api/categories/")
+    assert cats_res.status_code == 200
+    cats = cats_res.json()["categories"]
+    assert "Travel" in cats
+    assert "Transportation" not in cats
+
+    txns_res = client.get("/api/transactions")
+    assert txns_res.status_code == 200
+    items = txns_res.json().get("transactions") or txns_res.json().get("items") or []
+    shuttle = next((t for t in items if t["description"] == "City Shuttle"), None)
+    assert shuttle is not None and shuttle["category"] == "Travel"
+
+    # Unseen worldwide item skips local catalog and flows cleanly to Gemini RAG.
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.chat_json", return_value={
+             "description": "Sennheiser Studio Headphones",
+             "amount": -14500.0,
+             "txn_type": "debit",
+             "category": "Shopping",
+             "payment_method": "Credit Card",
+             "date": "2027-01-01",
+             "quantity": 1,
+         }) as mock_world:
+        world_res = client.post("/api/parse-nl", json={"text": "sennheiser studio headphones 14500"})
+    assert mock_world.call_count == 1
+    assert world_res.json()["parser_source"] == "gemini_rag"
+    assert world_res.json()["description"] == "Sennheiser Studio Headphones"
+
+    # Multi-fragment inputs must NOT leak unguarded legacy Gemini calls from parser.py.
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.chat_json") as mock_frag:
+        client.post("/api/parse-nl", json={"text": "sennheiser hd560s headphones 14500"})
+    mock_frag.assert_not_called()
+
+    # Gemini returning "Transportation" is normalized cleanly to "Travel".
+    draft = {
+        "kind": "single",
+        "description": "Tokyo Shinkansen",
+        "amount": -8500.0,
+        "txn_type": "debit",
+        "category": "Other",
+        "payment_method": "",
+        "date": "2027-01-01",
+        "quantity": 1,
+        "price": 8500.0,
+    }
+    with patch("ai.is_enabled", return_value=True), \
+         patch("ai.chat_json", return_value={
+             "description": "Tokyo Shinkansen",
+             "amount": -8500.0,
+             "txn_type": "debit",
+             "category": "Transportation",
+             "payment_method": "Credit Card",
+             "date": "2027-01-01",
+             "quantity": 1,
+         }):
+        out = nl_rag.refine_with_gemini_rag("tokyo shinkansen 8500", draft, _history())
+    assert out["category"] == "Travel"

@@ -230,9 +230,9 @@ async def seed_demo_data():
 
         # Transport & Fitness
         {"date": d(37, 10, 15), "description": "Cult.fit Gym Membership", "amount": -1500.0, "category": "Health & Fitness", "payment_method": "Credit Card", "notes": "Monthly fitness center pass"},
-        {"date": d(24, 8, 30), "description": "Delhi Metro Smart Card Recharge", "amount": -1000.0, "category": "Transportation", "payment_method": "UPI", "notes": "Monthly transit pass auto-topup"},
-        {"date": d(19, 17, 15), "description": "HP Petrol Pump Fuel", "amount": -2000.0, "category": "Transportation", "payment_method": "UPI", "notes": "Full tank fuel refill"},
-        {"date": d(10, 8, 45), "description": "Uber Premier Airport Ride", "amount": -680.0, "category": "Transportation", "payment_method": "UPI", "notes": "City travel ride"},
+        {"date": d(24, 8, 30), "description": "Delhi Metro Smart Card Recharge", "amount": -1000.0, "category": "Travel", "payment_method": "UPI", "notes": "Monthly transit pass auto-topup"},
+        {"date": d(19, 17, 15), "description": "HP Petrol Pump Fuel", "amount": -2000.0, "category": "Travel", "payment_method": "UPI", "notes": "Full tank fuel refill"},
+        {"date": d(10, 8, 45), "description": "Uber Premier Airport Ride", "amount": -680.0, "category": "Travel", "payment_method": "UPI", "notes": "City travel ride"},
         {"date": d(0, 11, 0), "description": "Apollo Pharmacy Vitamins", "amount": -680.0, "category": "Health & Fitness", "payment_method": "UPI", "notes": "Vitamin D3 & Omega-3 supplements"},
     ]
 
@@ -260,7 +260,7 @@ async def seed_demo_data():
         {"category": "Shopping", "limit": 8000.0, "period": "monthly"},
         {"category": "Utilities", "limit": 4000.0, "period": "monthly"},
         {"category": "Entertainment", "limit": 3000.0, "period": "monthly"},
-        {"category": "Transportation", "limit": 5000.0, "period": "monthly"},
+        {"category": "Travel", "limit": 5000.0, "period": "monthly"},
         {"category": "Health & Fitness", "limit": 3500.0, "period": "monthly"},
     ]
     inserted_budgets = 0

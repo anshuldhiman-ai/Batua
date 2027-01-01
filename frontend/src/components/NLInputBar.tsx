@@ -75,7 +75,7 @@ declare global {
 // preview always have something to offer.
 const FALLBACK_CATEGORIES = [
   "Income", "Food Delivery", "Fast Food", "Food & Dining", "Groceries",
-  "Transportation", "Fuel", "Shopping", "Utilities", "Subscriptions",
+  "Travel", "Fuel", "Shopping", "Utilities", "Subscriptions",
   "Entertainment", "Health", "Education", "Housing/Rent", "Personal Care",
   "Snacks", "Investments", "Fruits", "Refreshments", "Beverages", "Other",
 ];

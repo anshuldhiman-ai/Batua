@@ -33,6 +33,11 @@ from parser import CATEGORIES
 logger = logging.getLogger("batua.nl_rag")
 
 DEFAULT_CATEGORIES: list[str] = list(CATEGORIES.keys()) + ["Other"]
+_CATEGORY_ALIASES: dict[str, str] = {
+    "transportation": "Travel",
+    "transport": "Travel",
+    "healthcare": "Health",
+}
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _STOPWORDS = frozenset({
@@ -365,8 +370,9 @@ def _normalize_category(value: Any, allowed: list[str], fallback: str) -> str:
     if not isinstance(value, str) or not value.strip():
         return fallback
     raw = value.strip()
+    aliased = _CATEGORY_ALIASES.get(raw.lower(), raw)
     by_lower = {c.lower(): c for c in allowed}
-    return by_lower.get(raw.lower(), fallback)
+    return by_lower.get(aliased.lower(), fallback)
 
 
 def _normalize_payment_method(value: Any, known_methods: list[str], fallback: str) -> str:
@@ -574,9 +580,10 @@ def refine_with_gemini_rag(
     clipped_input = raw_text.strip()[:_MAX_USER_INPUT_CHARS]
 
     system = (
-        "Normalize an Indian personal finance entry (INR). "
+        "Normalize any worldwide personal finance entry (INR) — products, brands, merchants, services, or Hinglish. "
         "Fix spelling/typos and use clean brand/product names (e.g. maggie->Nestlé Maggi, zometo->Zomato). "
         "Match user's RAG style. "
+        "Always use Travel for commute, cabs, autos, metro, buses, trains, flights, tolls, hotels, and trips. "
         "txn_type: credit for income/salary/refund/cashback/received; debit for spend/paid. "
         "amount: positive for credit, negative for debit. "
         "category must match ALLOWED. Never invent future dates past TODAY. "

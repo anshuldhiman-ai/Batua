@@ -238,7 +238,7 @@ def test_detect_category():
     assert _detect_category("lays chips tea") == "Snacks"
     assert _detect_category("bigbasket order") == "Groceries"
     assert _detect_category("petrol bunk") == "Fuel"
-    assert _detect_category("ola cab") == "Transportation"
+    assert _detect_category("ola cab") == "Travel"
     assert _detect_category("salary received") == "Income"
     assert _detect_category("random stuff") == "Other"
 

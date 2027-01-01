@@ -100,7 +100,7 @@ function guessCategory(merchant: string, text: string) {
   if (/grocery|kirana|mart|supermarket|dmart|big bazaar/.test(t)) return "Groceries";
   if (/petrol|fuel|hpcl|bpcl|iocl/.test(t)) return "Fuel";
   if (/pharmacy|medical|apollo|1mg/.test(t)) return "Health";
-  if (/uber|ola|metro|irctc/.test(t)) return "Transportation";
+  if (/uber|ola|metro|irctc|flight|hotel|airbnb|redbus/.test(t)) return "Travel";
   if (/amazon|flipkart|myntra|ajio/.test(t)) return "Shopping";
   return "Other";
 }

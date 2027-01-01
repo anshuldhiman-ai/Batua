@@ -70,7 +70,7 @@ KEYWORD_CASES = [
     ("vegetables", "Groceries"),
     ("milk", "Groceries"),
     ("petrol", "Fuel"),
-    ("uber", "Transportation"),
+    ("uber", "Travel"),
     ("electricity bill", "Utilities"),
     ("netflix", "Subscriptions"),
     ("udemy course", "Education"),

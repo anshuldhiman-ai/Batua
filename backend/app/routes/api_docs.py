@@ -244,7 +244,7 @@ async def api_documentation():
                         "example_response": {
                             "categories": [
                                 {"category": "Food Delivery", "amount": 12000.0, "percentage": 26.7},
-                                {"category": "Transportation", "amount": 8000.0, "percentage": 17.8},
+                                {"category": "Travel", "amount": 8000.0, "percentage": 17.8},
                                 {"category": "Groceries", "amount": 15000.0, "percentage": 33.3}
                             ]
                         },

@@ -77,6 +77,13 @@ async def lifespan(app: FastAPI):
     set_storage(storage)
     logger.info(f"Backend initialized with {backend_name} storage")
 
+    try:
+        merged = await categories.merge_legacy_categories(storage)
+        if merged:
+            logger.info(f"Merged {merged} legacy category records into Travel")
+    except Exception as exc:
+        logger.warning(f"Legacy category merge skipped: {exc}")
+
     # Pre-warm ML models and analytics for faster AI Insights page load.
     # Run it concurrently so it doesn't delay the server accepting traffic.
     # In test environments (BATUA_AUTH_DISABLE=1), skip background prewarm to ensure tests run in milliseconds.

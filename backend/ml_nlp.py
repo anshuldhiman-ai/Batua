@@ -302,7 +302,7 @@ CATEGORY_KEYWORDS: Dict[str, List[str]] = {
         "hdfc life", "icici prudential", "sbi life", "max life", "tata aia",
         "policy premium", "ulip",
     ],
-    "Transportation": [
+    "Travel": [
         "ola", "uber", "rapido", "auto", "rickshaw", "metro", "delhi metro",
         "mumbai metro", "bengaluru metro", "bangalore metro", "bus",
         "tc bus", "best bus", "dtc", "bmtc", "train", "irctc", "irctc e-ticket",
@@ -310,7 +310,8 @@ CATEGORY_KEYWORDS: Dict[str, List[str]] = {
         "redbus", "abhibus", "make my trip bus", "mmt bus", "flight",
         "indigo", "vistara", "spicejet", "go air", "goair", "air india",
         "airindia", "airasia", "emirates", "etihad", "lufthansa",
-        "british airways",
+        "british airways", "travel", "trip", "vacation", "tour", "hotel",
+        "resort", "airbnb", "oyo", "makemytrip", "goibibo", "visa", "passport",
         "toll", "toll plaza", "fastag", "fast tag", "parking", "parking fee",
         "valet parking", "vehicle service", "car service", "bike service",
         "car wash", "bike wash", "ola cab", "uber cab", "rapido bike",
@@ -795,79 +796,79 @@ TRAINING_DATA_FALLBACK: List[Tuple[str, str]] = [
     ("gas station", "Fuel"),
     ("fuel station", "Fuel"),
 
-    # ---------------- Transportation ----------------
-    ("ola ride", "Transportation"),
-    ("ola cab", "Transportation"),
-    ("ola auto", "Transportation"),
-    ("ola prime", "Transportation"),
-    ("ola", "Transportation"),
-    ("uber ride", "Transportation"),
-    ("uber cab", "Transportation"),
-    ("uber auto", "Transportation"),
-    ("uber prime", "Transportation"),
-    ("uber", "Transportation"),
-    ("rapido bike", "Transportation"),
-    ("rapido auto", "Transportation"),
-    ("rapido cab", "Transportation"),
-    ("rapido", "Transportation"),
-    ("auto rickshaw", "Transportation"),
-    ("rickshaw", "Transportation"),
-    ("metro card recharge", "Transportation"),
-    ("metro pass", "Transportation"),
-    ("delhi metro", "Transportation"),
-    ("metro ride", "Transportation"),
-    ("metro ticket", "Transportation"),
-    ("metro", "Transportation"),
-    ("bus ticket", "Transportation"),
-    ("bus pass", "Transportation"),
-    ("tc bus", "Transportation"),
-    ("best bus", "Transportation"),
-    ("dtc bus pass", "Transportation"),
-    ("bmtc bus", "Transportation"),
-    ("train ticket", "Transportation"),
-    ("train ticket booking", "Transportation"),
-    ("irctc booking", "Transportation"),
-    ("irctc e-ticket", "Transportation"),
-    ("irctc tatkal", "Transportation"),
-    ("railway ticket", "Transportation"),
-    ("railway platform ticket", "Transportation"),
-    ("flight ticket", "Transportation"),
-    ("flight booking", "Transportation"),
-    ("indigo flight", "Transportation"),
-    ("indigo airlines", "Transportation"),
-    ("vistara flight", "Transportation"),
-    ("vistara", "Transportation"),
-    ("spicejet flight", "Transportation"),
-    ("spicejet", "Transportation"),
-    ("air india flight", "Transportation"),
-    ("air india", "Transportation"),
-    ("go air flight", "Transportation"),
-    ("goair", "Transportation"),
-    ("emirates flight", "Transportation"),
-    ("etihad flight", "Transportation"),
-    ("toll plaza", "Transportation"),
-    ("toll charge", "Transportation"),
-    ("toll", "Transportation"),
-    ("fastag recharge", "Transportation"),
-    ("fastag", "Transportation"),
-    ("parking fee", "Transportation"),
-    ("parking", "Transportation"),
-    ("valet parking", "Transportation"),
-    ("car wash", "Transportation"),
-    ("bike wash", "Transportation"),
-    ("vehicle service", "Transportation"),
-    ("car service", "Transportation"),
-    ("bike service", "Transportation"),
-    ("bike repair", "Transportation"),
-    ("zoomcar booking", "Transportation"),
-    ("zoomcar", "Transportation"),
-    ("revv rental", "Transportation"),
-    ("bounce bike", "Transportation"),
-    ("yulu ride", "Transportation"),
-    ("redbus booking", "Transportation"),
-    ("redbus ticket", "Transportation"),
-    ("abhibus booking", "Transportation"),
-    ("abhibus", "Transportation"),
+    # ---------------- Travel ----------------
+    ("ola ride", "Travel"),
+    ("ola cab", "Travel"),
+    ("ola auto", "Travel"),
+    ("ola prime", "Travel"),
+    ("ola", "Travel"),
+    ("uber ride", "Travel"),
+    ("uber cab", "Travel"),
+    ("uber auto", "Travel"),
+    ("uber prime", "Travel"),
+    ("uber", "Travel"),
+    ("rapido bike", "Travel"),
+    ("rapido auto", "Travel"),
+    ("rapido cab", "Travel"),
+    ("rapido", "Travel"),
+    ("auto rickshaw", "Travel"),
+    ("rickshaw", "Travel"),
+    ("metro card recharge", "Travel"),
+    ("metro pass", "Travel"),
+    ("delhi metro", "Travel"),
+    ("metro ride", "Travel"),
+    ("metro ticket", "Travel"),
+    ("metro", "Travel"),
+    ("bus ticket", "Travel"),
+    ("bus pass", "Travel"),
+    ("tc bus", "Travel"),
+    ("best bus", "Travel"),
+    ("dtc bus pass", "Travel"),
+    ("bmtc bus", "Travel"),
+    ("train ticket", "Travel"),
+    ("train ticket booking", "Travel"),
+    ("irctc booking", "Travel"),
+    ("irctc e-ticket", "Travel"),
+    ("irctc tatkal", "Travel"),
+    ("railway ticket", "Travel"),
+    ("railway platform ticket", "Travel"),
+    ("flight ticket", "Travel"),
+    ("flight booking", "Travel"),
+    ("indigo flight", "Travel"),
+    ("indigo airlines", "Travel"),
+    ("vistara flight", "Travel"),
+    ("vistara", "Travel"),
+    ("spicejet flight", "Travel"),
+    ("spicejet", "Travel"),
+    ("air india flight", "Travel"),
+    ("air india", "Travel"),
+    ("go air flight", "Travel"),
+    ("goair", "Travel"),
+    ("emirates flight", "Travel"),
+    ("etihad flight", "Travel"),
+    ("toll plaza", "Travel"),
+    ("toll charge", "Travel"),
+    ("toll", "Travel"),
+    ("fastag recharge", "Travel"),
+    ("fastag", "Travel"),
+    ("parking fee", "Travel"),
+    ("parking", "Travel"),
+    ("valet parking", "Travel"),
+    ("car wash", "Travel"),
+    ("bike wash", "Travel"),
+    ("vehicle service", "Travel"),
+    ("car service", "Travel"),
+    ("bike service", "Travel"),
+    ("bike repair", "Travel"),
+    ("zoomcar booking", "Travel"),
+    ("zoomcar", "Travel"),
+    ("revv rental", "Travel"),
+    ("bounce bike", "Travel"),
+    ("yulu ride", "Travel"),
+    ("redbus booking", "Travel"),
+    ("redbus ticket", "Travel"),
+    ("abhibus booking", "Travel"),
+    ("abhibus", "Travel"),
 
     # ---------------- Shopping ----------------
     ("amazon order", "Shopping"),
@@ -1713,8 +1714,9 @@ class TransactionClassifier:
         self._init_lock = threading.Lock()
         self._predict_cache = _PredictCache()
         self._training_fingerprint: Optional[str] = None
+        self._label_aliases = {"Healthcare": "Health", "Transportation": "Travel"}
         self._categories = [
-            "Income", "Food & Dining", "Fast Food", "Food Delivery", "Groceries", "Fuel", "Transportation",
+            "Income", "Food & Dining", "Fast Food", "Food Delivery", "Groceries", "Fuel", "Travel",
             "Shopping", "Utilities", "Entertainment", "Subscriptions", "Health",
             "Education", "Investments", "Housing/Rent", "Personal Care", "Snacks", "Other",
             "Fruits", "Refreshments", "Beverages",
@@ -1735,7 +1737,8 @@ class TransactionClassifier:
             out: List[Tuple[str, str]] = []
             for row in rows:
                 desc = str(row.get("description", "")).strip().lower()
-                cat = str(row.get("category", "")).strip()
+                raw_cat = str(row.get("category", "")).strip()
+                cat = {"Healthcare": "Health", "Transportation": "Travel"}.get(raw_cat, raw_cat)
                 if desc and cat and cat != "Other":
                     out.append((desc, cat))
             logger.info("Loaded %d training samples from %s", len(out), _TRAINING_JSON.name)
@@ -2005,8 +2008,7 @@ class TransactionClassifier:
 
             best_idx = int(proba.argmax())
             best_proba = float(proba[best_idx])
-            best_label = str(classes[best_idx])
-            best_label = {"Healthcare": "Health", "Travel": "Transportation"}.get(best_label, best_label)
+            best_label = self._label_aliases.get(str(classes[best_idx]), str(classes[best_idx]))
             # Margin between top-1 and top-2 — if they're close, abstain.
             sorted_proba = sorted(proba, reverse=True)
             margin = sorted_proba[0] - sorted_proba[1] if len(sorted_proba) > 1 else sorted_proba[0]
@@ -2088,7 +2090,7 @@ class TransactionClassifier:
                     else:
                         threshold = 0.25
                     raw_label = str(classes[best_idx])
-                    mapped_label = {"Healthcare": "Health", "Travel": "Transportation"}.get(raw_label, raw_label)
+                    mapped_label = self._label_aliases.get(raw_label, raw_label)
                     label = ("Other" if (best_proba < threshold or margin < 0.08)
                              else mapped_label)
                     result[d] = label
@@ -2147,7 +2149,8 @@ class TransactionClassifier:
                     if best_proba < threshold or margin < 0.08:
                         label = "Other"
                     else:
-                        label = str(classes[best_idx])
+                        raw_label = str(classes[best_idx])
+                        label = self._label_aliases.get(raw_label, raw_label)
                     result[d] = (label, best_proba, "ml")
                     self._predict_cache.set(d.lower(), label)
             except Exception as exc:

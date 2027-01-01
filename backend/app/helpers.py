@@ -74,7 +74,7 @@ _CATEGORY_HOUR: dict[str, int] = {
     "Food Delivery": 20,
     "Snacks": 16,
     "Groceries": 11,
-    "Transportation": 8,
+    "Travel": 8,
     "Fuel": 8,
     "Shopping": 15,
     "Utilities": 10,
