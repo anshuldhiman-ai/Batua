@@ -57,6 +57,16 @@ type TimelineMode = "month" | "custom";
 type TxnFilter = "all" | "expenses" | "income";
 type SortOrder = "date-asc" | "date-desc" | "amount-desc" | "amount-asc";
 
+/** Format local Date as YYYY-MM without UTC timezone shift. */
+function toLocalYM(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Format local Date as YYYY-MM-DD without UTC timezone shift. */
+function toLocalISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 /** Format YYYY-MM-DD (or ISO timestamp) as DD-MM-YY, e.g. 28-08-26 */
 function formatStatementDate(dateStr?: string | null): string {
   if (!dateStr) return "—";
@@ -99,7 +109,7 @@ export default function MonthlyStatementModal({
   initialMonth,
 }: MonthlyStatementModalProps) {
   const currentMonth = useMemo(() => {
-    return initialMonth || new Date().toISOString().slice(0, 7);
+    return initialMonth || toLocalYM(new Date());
   }, [initialMonth]);
 
   const { theme: appTheme } = useContext(ThemeContext);
@@ -115,8 +125,7 @@ export default function MonthlyStatementModal({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
   });
   const [customEnd, setCustomEnd] = useState(() => {
-    const d = new Date();
-    return d.toISOString().slice(0, 10);
+    return toLocalISO(new Date());
   });
 
   // Document theme: Paper White (light) vs Executive Dark (dark)
@@ -131,6 +140,8 @@ export default function MonthlyStatementModal({
   const [viewMode, setViewMode] = useState<"full" | "summary">("full");
 
   const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [activePreset, setActivePreset] = useState<string>("this_month");
   const [copied, setCopied] = useState(false);
   const [txns, setTxns] = useState<any[]>([]);
 
@@ -159,8 +170,9 @@ export default function MonthlyStatementModal({
         monthTitle: mName,
       };
     } else {
-      const s = customStart || new Date().toISOString().slice(0, 10);
-      const e = customEnd || new Date().toISOString().slice(0, 10);
+      const today = toLocalISO(new Date());
+      const s = customStart || today;
+      const e = customEnd || today;
       return {
         startDate: s,
         endDate: e,
@@ -170,36 +182,41 @@ export default function MonthlyStatementModal({
     }
   }, [timelineMode, selectedMonth, customStart, customEnd]);
 
-  // Quick preset jump
+  // Quick preset jump using local calendar dates so timezones ahead of UTC
+  // (e.g. IST on the 1st of a month) never shift a month backward.
   const applyPreset = (preset: "this_month" | "last_month" | "last_30" | "last_90" | "ytd") => {
     const now = new Date();
+    setActivePreset(preset);
     if (preset === "this_month") {
       setTimelineMode("month");
-      setSelectedMonth(now.toISOString().slice(0, 7));
+      setSelectedMonth(toLocalYM(now));
     } else if (preset === "last_month") {
       const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       setTimelineMode("month");
-      setSelectedMonth(prev.toISOString().slice(0, 7));
+      setSelectedMonth(toLocalYM(prev));
     } else if (preset === "last_30") {
-      const d30 = new Date(now.getTime() - 30 * 86400000);
+      const d30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
       setTimelineMode("custom");
-      setCustomStart(d30.toISOString().slice(0, 10));
-      setCustomEnd(now.toISOString().slice(0, 10));
+      setCustomStart(toLocalISO(d30));
+      setCustomEnd(toLocalISO(now));
     } else if (preset === "last_90") {
-      const d90 = new Date(now.getTime() - 90 * 86400000);
+      const d90 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90);
       setTimelineMode("custom");
-      setCustomStart(d90.toISOString().slice(0, 10));
-      setCustomEnd(now.toISOString().slice(0, 10));
+      setCustomStart(toLocalISO(d90));
+      setCustomEnd(toLocalISO(now));
     } else if (preset === "ytd") {
       setTimelineMode("custom");
       setCustomStart(`${now.getFullYear()}-01-01`);
-      setCustomEnd(now.toISOString().slice(0, 10));
+      setCustomEnd(toLocalISO(now));
     }
   };
 
   // Fetch transactions for the selected timeline
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setHasLoaded(false);
+      return;
+    }
     let active = true;
     setLoading(true);
 
@@ -219,6 +236,7 @@ export default function MonthlyStatementModal({
           ? res.data
           : [];
         setTxns(items);
+        setHasLoaded(true);
       })
       .catch((err) => {
         if (!active) return;
@@ -512,7 +530,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto statement-modal-root">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-hidden statement-modal-root">
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -526,14 +544,14 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
 
           {/* Statement Container (matches Batua app shell & tokens) */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={{ opacity: 0, scale: 0.985, y: 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 12 }}
-            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, scale: 0.985, y: 6 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-modal="true"
             aria-label="Monthly Financial Statement"
-            className="statement-modal-dialog relative w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl z-10 my-auto"
+            className="statement-modal-dialog relative w-full max-w-4xl h-[min(92dvh,960px)] flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl z-10"
           >
             {/* Header Control Toolbar (Batua Premium UI; hidden when printing PDF) */}
             <div className="shrink-0 flex flex-col border-b border-border bg-card px-5 sm:px-7 py-4 gap-3.5 print:hidden">
@@ -675,8 +693,13 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                       <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
                       <input
                         type="month"
+                        aria-label="Select month"
+                        data-testid="statement-month-input"
                         value={selectedMonth}
-                        onChange={(e) => setSelectedMonth(e.target.value)}
+                        onChange={(e) => {
+                          setActivePreset("");
+                          setSelectedMonth(e.target.value);
+                        }}
                         className="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer"
                       />
                     </div>
@@ -706,34 +729,29 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
 
                   {/* Preset Pills */}
                   <div className="hidden lg:flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => applyPreset("this_month")}
-                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
-                    >
-                      This Month
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyPreset("last_month")}
-                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
-                    >
-                      Last Month
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyPreset("last_30")}
-                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
-                    >
-                      Last 30d
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyPreset("last_90")}
-                      className="rounded-xl border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent hover:text-accent-foreground active:scale-[0.98] transition-all duration-200"
-                    >
-                      Quarter (90d)
-                    </button>
+                    {(
+                      [
+                        ["this_month", "This Month"],
+                        ["last_month", "Last Month"],
+                        ["last_30", "Last 30d"],
+                        ["last_90", "Quarter (90d)"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={activePreset === id}
+                        onClick={() => applyPreset(id)}
+                        className={cn(
+                          "rounded-xl border px-2.5 py-1.5 text-xs font-medium active:scale-[0.98] transition-colors duration-150 ease-decel",
+                          activePreset === id
+                            ? "border-primary/40 bg-primary/10 text-primary"
+                            : "border-border bg-muted/40 text-foreground hover:bg-accent hover:text-accent-foreground"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -796,18 +814,32 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                       Issued On
                     </div>
                     <div className="text-sm font-mono font-semibold truncate mt-0.5">
-                      {formatStatementDate(new Date().toISOString().slice(0, 10))}
+                      {formatStatementDate(toLocalISO(new Date()))}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {loading ? (
-                <div className="py-20 text-center text-sm animate-pulse text-muted-foreground">
-                  Aggregating timeline ledger & generating statement…
+              {loading && !hasLoaded ? (
+                <div className="space-y-6 py-2" aria-label="Loading statement">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div key={i} className="h-20 animate-pulse rounded-xl bg-muted/40" />
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <div key={i} className="h-11 animate-pulse rounded-lg bg-muted/30" />
+                    ))}
+                  </div>
                 </div>
               ) : (
-                <>
+                <div
+                  className={cn(
+                    "space-y-6 transition-opacity duration-200 ease-decel",
+                    loading ? "opacity-70 pointer-events-none" : "opacity-100"
+                  )}
+                >
                   {/* Executive Cash-Flow KPI Summary (4 Cards in 1 Horizontal Row) */}
                   <div className="space-y-3 statement-section">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1285,7 +1317,7 @@ Certified by Batua Core Financial Engine • Checksum: ${checksum}`;
                       </div>
                     </div>
                   )}
-                </>
+                </div>
               )}
             </div>
           </motion.div>
